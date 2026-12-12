@@ -2,7 +2,7 @@
 
 Size an electric drivetrain from measured motor data, and see the model's error next to every number.
 
-Status: prototype, prepared for publication. Nothing hosted or published yet. The results in `results/` come from one run against the FPV-DB dataset snapshot of 2026-12-09.
+Status: first public release. The demo is the downloadable `demo/index.html` in this repo; there is no hosted version yet. The results in `results/` come from one run against the FPV-DB dataset snapshot of 2026-12-09.
 
 One thing to be clear about before using it: the bench data is propellers, not wheels. The default motor in the page is the one whose bench fit was best, which is a drone motor, and a good propeller fit is not evidence that the vehicle numbers are right for a car. The vehicle half is a simulation.
 
