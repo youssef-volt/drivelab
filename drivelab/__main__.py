@@ -1,0 +1,97 @@
+"""Command line: fit the model to the dataset, or run the simulated vehicle."""
+import argparse, json, os
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from . import data, fit, report, vehicle
+
+
+def cmd_fit(args):
+    rows, audit = report.fit_dataset(args.data)
+    summ = report.summary(rows)
+    os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, "fit_results.json"), "w") as fh:
+        json.dump({"summary": summ, "audit": audit, "rows": rows}, fh, indent=1)
+    doc = data.load_motors(args.data)
+    note = (f"Dataset: FPV-DB open dataset, generated {doc.get('generated')}, "
+            f"{doc.get('count')} motors, licence {doc.get('license')}.")
+    with open(os.path.join(args.out, "fit_report.md"), "w") as fh:
+        fh.write(report.markdown(rows, summ, note, audit))
+
+    # plot: predicted vs measured for the best group, and the error distribution
+    best = rows[0]
+    motor = next(m for m in doc["items"] if m.get("slug") == best["slug"])
+    brows = data.bench_rows(motor)
+    train, test = fit.split_by_prop(brows, best["held_out_prop"])
+    model = fit.fit_model(train, with_offset=best["with_offset"])
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+    xs = [r["rpm"] for r in test]
+    ys = [fit.predict(model, r)[0] * 60 / (2 * 3.141592653589793) for r in test]
+    ax[0].scatter(xs, ys, s=18)
+    lim = max(xs + ys) * 1.05
+    ax[0].plot([0, lim], [0, lim], "k--", lw=1)
+    ax[0].set_xlabel("measured rpm (held-out prop)")
+    ax[0].set_ylabel("predicted rpm")
+    ax[0].set_title(f"{best['motor']}  median err {best['err_speed_pct']:.1f}%")
+    errs = [r["err_speed_pct"] for r in rows]
+    ax[1].hist(errs, bins=15)
+    ax[1].set_xlabel("median held-out speed error (%)")
+    ax[1].set_ylabel("motors")
+    ax[1].set_title(f"{len(rows)} motors, median {summ['median_err_speed_pct']:.1f}%")
+    fig.tight_layout()
+    fig.savefig(os.path.join(args.out, "fit_plot.png"), dpi=130)
+    print(json.dumps(summ, indent=1))
+    print("audit:", json.dumps({k: v for k, v in audit.items() if k != "excluded"}))
+    for e in audit["excluded"][:5]:
+        print("excluded:", e)
+    print("best:", best["motor"], "kv", best["kv_label"], "err", round(best["err_speed_pct"], 1))
+    return rows
+
+
+def cmd_sim(args):
+    with open(args.fit, ) as fh:
+        doc = json.load(fh)
+    best = doc["rows"][args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    res = vehicle.simulate(motor, battery_v=args.battery, gear_ratio=args.gear,
+                           wheel_radius_m=args.wheel, mass_kg=args.mass,
+                           current_limit_a=args.current, target_speed_mps=args.target)
+    os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, "vehicle_sim.json"), "w") as fh:
+        json.dump({"motor": best["motor"], "result": res}, fh, indent=1)
+    tr = res["trace"]
+    if tr:
+        fig, ax = plt.subplots(figsize=(7, 4))
+        ax.plot([p["t"] for p in tr], [p["v"] * 3.6 for p in tr])
+        ax.set_xlabel("time (s)")
+        ax.set_ylabel("speed (km/h)")
+        ax.set_title("simulated, not validated: " + best["motor"])
+        fig.tight_layout()
+        fig.savefig(os.path.join(args.out, "vehicle_plot.png"), dpi=130)
+    print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="drivelab")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fit", help="fit motor models to measured bench data")
+    f.add_argument("--data", required=True, help="path to FPV-DB motors.json")
+    f.add_argument("--out", default="results")
+    f.set_defaults(func=cmd_fit)
+    s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
+    s.add_argument("--fit", default="results/fit_results.json")
+    s.add_argument("--rank", type=int, default=0)
+    s.add_argument("--battery", type=float, default=7.4)
+    s.add_argument("--gear", type=float, default=8.0)
+    s.add_argument("--wheel", type=float, default=0.035)
+    s.add_argument("--mass", type=float, default=1.2)
+    s.add_argument("--current", type=float, default=25.0)
+    s.add_argument("--target", type=float, default=20.0)
+    s.add_argument("--out", default="results")
+    s.set_defaults(func=cmd_sim)
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

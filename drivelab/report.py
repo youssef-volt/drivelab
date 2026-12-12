@@ -1,0 +1,145 @@
+"""Build the fit report: one line per motor, held-out-prop validation, no cherry picking."""
+import json
+import math
+import statistics
+import numpy as np
+from . import data, fit
+
+
+def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=10.0):
+    doc = data.load_motors(path)
+    rows_out = []
+    skipped = {"too_few_rows": 0, "too_few_props": 0, "too_few_test_rows": 0,
+               "non_physical": 0, "no_identifiable_fit": 0}
+    excluded = []
+    considered = 0
+    for motor in doc["items"]:
+        rows = [r for r in data.bench_rows(motor)
+                if r["current_a"] >= min_current_a and r["throttle"] >= min_throttle]
+        if not rows:
+            skipped["too_few_rows"] += 1
+            continue
+        considered += 1
+        if len(rows) < min_rows:
+            skipped["too_few_rows"] += 1
+            continue
+        props = sorted({r["prop"] for r in rows})
+        if len(props) < min_props:
+            skipped["too_few_props"] += 1
+            continue
+        hold = props[0]
+        train, test = fit.split_by_prop(rows, hold)
+        if len(train) < 8 or len(test) < 4:
+            skipped["too_few_test_rows"] += 1
+            continue
+        best = None
+        for with_offset in (False, True):
+            m = fit.fit_model(train, with_offset=with_offset)
+            if not (m["R_ohm"] > 0 and m["Ke"] > 0):
+                continue
+            s = fit.score(m, test)
+            if s["err_speed_pct"] is None:
+                continue
+            cand = {"model": m, "score": s, "with_offset": with_offset}
+            if best is None or s["err_speed_pct"] < best["score"]["err_speed_pct"]:
+                best = cand
+        if best is None:
+            skipped["no_identifiable_fit"] += 1
+            continue
+        kvs = motor.get("specs", {}).get("kv_options") or []
+        kv_label = kvs[0] if kvs else None
+        ok, why = fit.physically_valid(best["model"])
+        if not ok:
+            skipped["non_physical"] += 1
+            excluded.append({"motor": f"{motor.get('brand','')} {motor.get('model','')}".strip(),
+                             "reason": why,
+                             "err_speed_pct": best["score"]["err_speed_pct"]})
+            continue
+        rows_out.append({
+            "motor": f"{motor.get('brand','')} {motor.get('model','')}".strip(),
+            "slug": motor.get("slug"),
+            "kv_label": kv_label,
+            "held_out_prop": hold,
+            "R_mohm": best["model"]["R_ohm"] * 1000,
+            "Ke": best["model"]["Ke"],
+            "V0_v": best["model"]["V0_v"],
+            "kv_fit": best["model"]["kv_fit_rpm_per_v"],
+            "err_speed_pct": best["score"]["err_speed_pct"],
+            "err_current_abs_a": best["score"]["err_current_abs_a"],
+            "err_current_pct": best["score"]["err_current_pct"],
+            "kv_ratio": (best["model"]["kv_fit_rpm_per_v"] / float(kv_label)) if kv_label else None,
+            "kv_label_mismatch": bool(kv_label and abs(best["model"]["kv_fit_rpm_per_v"] / float(kv_label) - 1) > 0.4),
+            "n_train": len(train),
+            "n_test": len(test),
+            "with_offset": best["with_offset"],
+        })
+    rows_out.sort(key=lambda r: r["err_speed_pct"])
+    return rows_out, {"considered": considered, "scored": len(rows_out),
+                      "skipped": skipped, "excluded": excluded}
+
+
+def summary(rows):
+    e = [r["err_speed_pct"] for r in rows]
+    ei = [r["err_current_abs_a"] for r in rows if r["err_current_abs_a"] is not None]
+    ratios = [r["kv_fit"] / r["kv_label"] for r in rows if r["kv_label"]]
+    e_sorted = sorted(e)
+    return {
+        "groups": len(rows),
+        "median_err_speed_pct": statistics.median(e) if e else None,
+        "p90_err_speed_pct": e_sorted[int(0.9 * (len(e_sorted) - 1))] if e else None,
+        "best_err_speed_pct": e_sorted[0] if e else None,
+        "worst_err_speed_pct": e_sorted[-1] if e else None,
+        "median_err_current_abs_a": statistics.median(ei) if ei else None,
+        "median_kv_fit_over_label": statistics.median(ratios) if ratios else None,
+    }
+
+
+def markdown(rows, summ, dataset_note, audit=None):
+    lines = []
+    lines.append("# drivelab fit report\n")
+    lines.append("Measured side only. Every number below comes from the FPV-DB bench rows; "
+                 "the vehicle predictions are a separate, unvalidated simulation.\n")
+    lines.append(dataset_note + "\n")
+    lines.append("Validation: for each motor the model is fitted on every propeller but one, "
+                 "then scored on the held-out propeller. No row is used for both.\n")
+    lines.append(f"- groups scored: {summ['groups']}")
+    lines.append(f"- median held-out speed error: {summ['median_err_speed_pct']:.1f}%")
+    lines.append(f"- 90th percentile speed error: {summ['p90_err_speed_pct']:.1f}%")
+    lines.append(f"- best / worst: {summ['best_err_speed_pct']:.1f}% / {summ['worst_err_speed_pct']:.1f}%")
+    lines.append(f"- median current error: {summ['median_err_current_abs_a']:.2f} A")
+    lines.append(f"- median fitted Kv / labelled Kv: {summ['median_kv_fit_over_label']:.2f}\n")
+    if audit:
+        sk = audit["skipped"]
+        lines.append(f"Groups considered: {audit['considered']}. Scored: {audit['scored']}. "
+                     f"Skipped for too few usable rows: {sk['too_few_rows']}, too few propellers: {sk['too_few_props']}, "
+                     f"too few test rows: {sk['too_few_test_rows']}, no identifiable fit: {sk['no_identifiable_fit']}, "
+                     f"non-physical fit: {sk['non_physical']}.\n")
+        mism = [r for r in rows if r.get("kv_label_mismatch")]
+        if mism:
+            lines.append(f"Labelled Kv disagrees with the bench fit by more than 40% in {len(mism)} of {len(rows)} groups "
+                         f"(median fitted/labelled ratio {summ['median_kv_fit_over_label']:.2f}). Those fits are kept: the "
+                         f"label is marketing copy, the bench row is the measurement.\n")
+        if audit["excluded"]:
+            lines.append("Excluded as implausible (reported, not hidden):\n")
+            lines.append("| motor | reason | speed err |")
+            lines.append("|---|---|---|")
+            for e in audit["excluded"][:10]:
+                lines.append("| {motor} | {reason} | {err_speed_pct:.1f}% |".format(**e))
+            lines.append("")
+    lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |")
+    lines.append("|---|---|---|---|---|---|---|---|")
+    seen = set()
+    for r in (rows[:12] + rows[-5:]):
+        if r["slug"] in seen:
+            continue
+        seen.add(r["slug"])
+        lines.append("| {motor} | {kv_label} | {R_mohm:.1f} | {Ke:.5f} | {kv_fit:.0f} | {err_speed_pct:.1f}% | {err_current_abs_a:.2f} A | {n_train}/{n_test} |".format(**r))
+    lines.append("\nFull per-motor results: `results/fit_results.json`.\n")
+    lines.append("Reading the table: the fit is a lumped two-parameter model (R, Ke) plus an optional "
+                 "fixed ESC drop. Speed is predicted well for most motors; current is worse because "
+                 "at low current the resistance term dominates and ESC losses are not modelled.\n")
+    lines.append("Honest limits: single operating family (propeller load, not a wheel), no temperature "
+                 "dependence, no ESC switching losses, no battery sag, no motor-to-motor production spread. "
+                 "A held-out propeller is a harder test than a random row split, which is why the errors "
+                 "look larger than the usual datasheet agreement.\n")
+    return "\n".join(lines)

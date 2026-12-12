@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>drivelab</title>
+<style>
+ :root { color-scheme: dark; }
+ * { box-sizing: border-box; }
+ body { background:#0e1116; color:#e6edf3; font:15px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; margin:0; padding:28px; }
+ .wrap { max-width:1060px; margin:0 auto; }
+ h1 { font-size:22px; margin:0 0 2px; }
+ h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:#9aa7b4; margin:34px 0 10px; }
+ p.sub { color:#9aa7b4; margin:0 0 22px; }
+ .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+ .card { background:#161b22; border:1px solid #232a33; border-radius:8px; padding:12px 14px; }
+ .card .k { color:#9aa7b4; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+ .card .v { font-size:23px; font-variant-numeric:tabular-nums; }
+ .panel { display:grid; grid-template-columns:300px 1fr; gap:18px; align-items:start; }
+ .controls { background:#161b22; border:1px solid #232a33; border-radius:8px; padding:14px; }
+ label { display:block; font-size:12px; color:#9aa7b4; margin:10px 0 4px; }
+ select, input[type=number] { width:100%; background:#0e1116; color:#e6edf3; border:1px solid #2c3540; border-radius:6px; padding:6px 8px; font:14px inherit; }
+ input[type=range] { width:100%; }
+ .row { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; font-size:13px; }
+ .out { font-size:26px; font-variant-numeric:tabular-nums; }
+ canvas { width:100%; height:300px; background:#161b22; border:1px solid #232a33; border-radius:8px; }
+ table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+ th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #232a33; font-size:14px; }
+ th { color:#9aa7b4; font-weight:600; }
+ .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; }
+ .meas { background:#12331f; color:#7ee2a8; }
+ .sim { background:#33260f; color:#e8c07d; }
+ .note { color:#9aa7b4; font-size:13px; }
+</style></head>
+<body><div class="wrap">
+<h1>drivelab</h1>
+<p class="sub">Motor models fitted to measured propeller bench data. Pick a motor, set the car, read the simulated result, and keep an eye on the fit error beside it. The fit is measured; the car numbers are not.</p>
+
+<div class="grid">
+  <div class="card"><div class="k">groups scored</div><div class="v">51</div></div>
+  <div class="card"><div class="k">median speed error</div><div class="v">10.8%</div></div>
+  <div class="card"><div class="k">p90 speed error</div><div class="v">33.0%</div></div>
+  <div class="card"><div class="k">fitted Kv / label</div><div class="v">0.92</div></div>
+</div>
+
+<h2>Try it</h2>
+<div class="panel">
+  <div class="controls">
+    <label for="motor">motor (fitted from bench data)</label>
+    <select id="motor"></select>
+    <div class="row"><span>bench fit error</span><span id="fiterr">—</span></div>
+    <label for="v">battery (V)</label><input id="v" type="range" min="3.7" max="25" step="0.1" value="11.1"><div class="row"><span>3.7</span><span id="vv">11.1</span></div>
+    <label for="g">gear ratio (motor : wheel)</label><input id="g" type="range" min="1" max="20" step="0.1" value="6"><div class="row"><span>1</span><span id="gv">6.0</span></div>
+    <label for="w">wheel radius (m)</label><input id="w" type="range" min="0.015" max="0.08" step="0.001" value="0.035"><div class="row"><span>15 mm</span><span id="wv">35 mm</span></div>
+    <label for="m">vehicle mass (kg)</label><input id="m" type="range" min="0.3" max="8" step="0.1" value="1.2"><div class="row"><span>0.3</span><span id="mv">1.2</span></div>
+    <label for="i">current limit (A)</label><input id="i" type="range" min="5" max="80" step="1" value="30"><div class="row"><span>5</span><span id="iv">30</span></div>
+  </div>
+  <div>
+    <div class="grid" style="grid-template-columns:repeat(3,1fr); margin-bottom:12px;">
+      <div class="card"><div class="k">top speed</div><div class="out" id="top">—</div></div>
+      <div class="card"><div class="k">0 to 10 m/s</div><div class="out" id="t10">—</div></div>
+      <div class="card"><div class="k">current at top</div><div class="out" id="itop">—</div></div>
+    </div>
+    <canvas id="c" width="1400" height="600"></canvas>
+    <p class="note"><span class="badge sim">simulated</span> Point-mass model: rolling resistance, drag, drivetrain efficiency, current limit, traction cap. Not validated against a real vehicle.</p>
+  </div>
+</div>
+
+<h2>Measured side: held-out propeller validation</h2>
+<p class="note"><span class="badge meas">measured</span> Fit on every propeller but one, score on the one left out. 51 of 76 candidate motors had enough usable bench rows. Median error 10.8%, best 0.6%, worst 184.9%.</p>
+<table><tr><th>motor</th><th>kv label</th><th>R mOhm</th><th>fitted Kv</th><th>speed err</th><th>current err</th><th>rows train/test</th></tr>
+<tr><td>T-Motor IT&#x27;S 2306.5</td><td>1750</td><td>160.3</td><td>1636</td><td>0.6%</td><td>0.48</td><td>30/10</td></tr>
+<tr><td>T-Motor IT&#x27;S 2208</td><td>1750</td><td>147.9</td><td>1696</td><td>0.7%</td><td>0.32</td><td>30/10</td></tr>
+<tr><td>VCI HOBBY 2207 LT - (Fire)</td><td>2160</td><td>172.4</td><td>2295</td><td>0.9%</td><td>0.47</td><td>16/8</td></tr>
+<tr><td>VCI HOBBY Yuki Savage 2207</td><td>2120</td><td>133.9</td><td>2308</td><td>1.1%</td><td>0.72</td><td>16/16</td></tr>
+<tr><td>T-Motor F1203</td><td>7000</td><td>512.2</td><td>5715</td><td>1.6%</td><td>0.12</td><td>55/11</td></tr>
+<tr><td>CNHL SpeedyPizza AxisFlying Diavola 2207</td><td>1960</td><td>54.8</td><td>1057</td><td>1.6%</td><td>6.92</td><td>8/8</td></tr>
+<tr><td>VCI HOBBY Spark 2208</td><td>1850</td><td>150.6</td><td>1731</td><td>1.8%</td><td>1.34</td><td>32/8</td></tr>
+<tr><td>VCI HOBBY VCI Spark 2207 Pro</td><td>1950</td><td>43.6</td><td>1521</td><td>2.2%</td><td>8.55</td><td>72/24</td></tr>
+<tr><td>Axisflying AF2207.5</td><td>1860</td><td>99.5</td><td>1233</td><td>2.3%</td><td>4.67</td><td>48/8</td></tr>
+<tr><td>T-Motor F60 2207.5 Pro V-LV</td><td>2020</td><td>107.9</td><td>1362</td><td>2.7%</td><td>4.44</td><td>30/10</td></tr>
+<tr><td>Axisflying AE V2 2306.5</td><td>1860</td><td>41.1</td><td>1397</td><td>3.0%</td><td>10.97</td><td>16/16</td></tr>
+<tr><td>Axisflying AE 2207</td><td>1850</td><td>81.1</td><td>1425</td><td>3.1%</td><td>7.00</td><td>16/16</td></tr>
+</table>
+<p class="note">Data: FPV-DB open dataset, CC BY 4.0, https://fpv-db.com. The bench data is propellers, not wheels: the default motor is the best-fitting one, not a validated car motor. Code licence not chosen yet.</p>
+</div>
+<script>
+const MOTORS = [{"m": "T-Motor IT'S 2306.5", "kv": 1750, "R": 0.16032500570745062, "Ke": 0.005837954978452886, "kvfit": 1636, "e": 0.61, "ec": 0.48, "n": 40}, {"m": "T-Motor IT'S 2208", "kv": 1750, "R": 0.1479276804495577, "Ke": 0.00562981817172181, "kvfit": 1696, "e": 0.68, "ec": 0.32, "n": 40}, {"m": "VCI HOBBY 2207 LT - (Fire)", "kv": 2160, "R": 0.17240726851633353, "Ke": 0.004161696578604166, "kvfit": 2295, "e": 0.92, "ec": 0.47, "n": 24}, {"m": "VCI HOBBY Yuki Savage 2207", "kv": 2120, "R": 0.13393635346837846, "Ke": 0.004137296931638756, "kvfit": 2308, "e": 1.11, "ec": 0.72, "n": 32}, {"m": "T-Motor F1203", "kv": 7000, "R": 0.5121997300100917, "Ke": 0.0016708996696329968, "kvfit": 5715, "e": 1.61, "ec": 0.12, "n": 66}, {"m": "CNHL SpeedyPizza AxisFlying Diavola 2207", "kv": 1960, "R": 0.05481743375489991, "Ke": 0.009032260959047739, "kvfit": 1057, "e": 1.64, "ec": 6.92, "n": 16}, {"m": "VCI HOBBY Spark 2208", "kv": 1850, "R": 0.15062712869767717, "Ke": 0.005518065668687097, "kvfit": 1731, "e": 1.78, "ec": 1.34, "n": 40}, {"m": "VCI HOBBY VCI Spark 2207 Pro", "kv": 1950, "R": 0.04357302636438197, "Ke": 0.006276813232614746, "kvfit": 1521, "e": 2.16, "ec": 8.55, "n": 96}, {"m": "Axisflying AF2207.5", "kv": 1860, "R": 0.0994783533820656, "Ke": 0.007742474041775961, "kvfit": 1233, "e": 2.25, "ec": 4.67, "n": 56}, {"m": "T-Motor F60 2207.5 Pro V-LV", "kv": 2020, "R": 0.10794141954666679, "Ke": 0.007011890795849939, "kvfit": 1362, "e": 2.7, "ec": 4.44, "n": 40}, {"m": "Axisflying AE V2 2306.5", "kv": 1860, "R": 0.041116835066472644, "Ke": 0.006837265875644319, "kvfit": 1397, "e": 2.97, "ec": 10.97, "n": 32}, {"m": "Axisflying AE 2207", "kv": 1850, "R": 0.08105850644251117, "Ke": 0.006699709185010736, "kvfit": 1425, "e": 3.11, "ec": 7.0, "n": 32}, {"m": "T-Motor M0802 II", "kv": 25000, "R": 0.24021543744947482, "Ke": 0.0007391017177826879, "kvfit": 12920, "e": 3.5, "ec": 0.37, "n": 24}, {"m": "T-Motor Pacer V3.2 2207", "kv": 1750, "R": 0.07766098191007127, "Ke": 0.0077280509685608316, "kvfit": 1236, "e": 3.63, "ec": 7.74, "n": 40}, {"m": "Flash Hobby Arthur 2807", "kv": 1300, "R": 0.21926439826865116, "Ke": 0.009762322268248197, "kvfit": 978, "e": 3.67, "ec": 2.82, "n": 21}, {"m": "Axisflying Blackbird V4 2307", "kv": 1960, "R": 0.12181197546175397, "Ke": 0.0062821861385461, "kvfit": 1520, "e": 3.69, "ec": 6.43, "n": 48}, {"m": "T-Motor Pacer 2505 - Pale Rose", "kv": 1850, "R": 0.20283703859129762, "Ke": 0.00526576656013783, "kvfit": 1813, "e": 4.23, "ec": 1.67, "n": 48}, {"m": "Axisflying AE2207 V2 2207", "kv": 1860, "R": 0.16750844449608784, "Ke": 0.0042962991947676195, "kvfit": 2223, "e": 5.5, "ec": 2.55, "n": 64}, {"m": "FlyFishRC Flash 2806.5", "kv": 1350, "R": 0.006412754847870236, "Ke": 0.009469216915798776, "kvfit": 1008, "e": 6.16, "ec": 194.74, "n": 24}, {"m": "RDQ Badass 2 - 2207.5", "kv": 1400, "R": 0.0856364473606952, "Ke": 0.005538536217292745, "kvfit": 1724, "e": 6.26, "ec": 11.2, "n": 48}, {"m": "T-Motor VELOX V2 2207", "kv": 1750, "R": 0.06782438429957638, "Ke": 0.005741619586694412, "kvfit": 1663, "e": 6.81, "ec": 14.89, "n": 132}, {"m": "VCI HOBBY 2808", "kv": 1350, "R": 0.18608513621996448, "Ke": 0.005390185723861329, "kvfit": 1772, "e": 7.24, "ec": 4.43, "n": 40}, {"m": "RDQ Badass 2 - 2306.5", "kv": 1400, "R": 0.08318685397571254, "Ke": 0.005068975529157896, "kvfit": 1884, "e": 7.35, "ec": 12.53, "n": 78}, {"m": "T-Motor F60 Pro IV V2 2207.5", "kv": 1750, "R": 0.005468076370399452, "Ke": 0.006261154980010348, "kvfit": 1525, "e": 8.48, "ec": 300.88, "n": 132}, {"m": "T-Motor VELOX V2 2208", "kv": 1750, "R": 0.05481303570756801, "Ke": 0.005641843122608958, "kvfit": 1693, "e": 9.96, "ec": 27.42, "n": 132}, {"m": "BrotherHobby Avenger V3 2812", "kv": 1115, "R": 0.12073925543806073, "Ke": 0.01069948060914858, "kvfit": 893, "e": 10.76, "ec": 12.63, "n": 32}, {"m": "T-Motor F1408-II 1408", "kv": 2800, "R": 0.048014371242786825, "Ke": 0.004263977613721463, "kvfit": 2240, "e": 12.13, "ec": 38.46, "n": 132}, {"m": "T-Motor Velox V2 V2306.5", "kv": 1950, "R": 0.06753319400576474, "Ke": 0.005314984493286802, "kvfit": 1797, "e": 13.22, "ec": 28.89, "n": 88}, {"m": "T-Motor VELOX V2 2207.5 - Royal", "kv": 1750, "R": 0.12448837085946217, "Ke": 0.005464792803853224, "kvfit": 1747, "e": 15.53, "ec": 13.1, "n": 132}, {"m": "T-Motor VELOX V2 2306", "kv": 1950, "R": 0.11514741091425598, "Ke": 0.005129636397469733, "kvfit": 1862, "e": 15.69, "ec": 16.55, "n": 88}, {"m": "T-Motor F40 PRO IV 2306.5", "kv": 1950, "R": 0.0366603630624531, "Ke": 0.0058350410020161034, "kvfit": 1637, "e": 16.61, "ec": 72.71, "n": 66}, {"m": "T-Motor Pacer V2 P2306", "kv": 1950, "R": 0.08612418187032002, "Ke": 0.005291901303313918, "kvfit": 1805, "e": 17.97, "ec": 27.13, "n": 88}, {"m": "VCI HOBBY Spark 2406", "kv": 1550, "R": 0.13405139119156873, "Ke": 0.005487580849863318, "kvfit": 1740, "e": 18.87, "ec": 12.54, "n": 16}, {"m": "T-Motor Slatts 2306.3", "kv": 1700, "R": 0.08633568758843714, "Ke": 0.004733190836724723, "kvfit": 2018, "e": 19.06, "ec": 25.74, "n": 30}, {"m": "T-Motor M1103", "kv": 8000, "R": 0.4749887711048326, "Ke": 0.001123126039740801, "kvfit": 8502, "e": 19.57, "ec": 1.43, "n": 30}, {"m": "T-Motor F100 2810", "kv": 1100, "R": 0.06257248477022427, "Ke": 0.010554178864648411, "kvfit": 905, "e": 20.27, "ec": 61.08, "n": 60}, {"m": "BrotherHobby Avenger 2806.5", "kv": 1300, "R": 0.009776284158919114, "Ke": 0.008089522254971124, "kvfit": 1180, "e": 20.63, "ec": 300.9, "n": 40}, {"m": "T-Motor V2808", "kv": 1300, "R": 0.16564816448950725, "Ke": 0.0057055537979661085, "kvfit": 1674, "e": 22.16, "ec": 11.14, "n": 60}, {"m": "T-Motor F1204", "kv": 5000, "R": 0.008543772145217626, "Ke": 0.002658142806746065, "kvfit": 3592, "e": 22.29, "ec": 194.12, "n": 44}, {"m": "T-Motor Pacer P1804 1804", "kv": 2400, "R": 0.10501774540148179, "Ke": 0.004408222165185965, "kvfit": 2166, "e": 23.65, "ec": 21.91, "n": 40}, {"m": "Axisflying C224 2204.5", "kv": 1900, "R": 0.21004377714549535, "Ke": 0.003184823992747199, "kvfit": 2998, "e": 27.74, "ec": 13.27, "n": 40}, {"m": "BrotherHobby Avenger V2 2507", "kv": 1850, "R": 0.10793016594379241, "Ke": 0.0068430158196968105, "kvfit": 1395, "e": 27.94, "ec": 47.39, "n": 48}, {"m": "BrotherHobby Avenger 2810", "kv": 1350, "R": 0.12551000144928146, "Ke": 0.008326080759687484, "kvfit": 1147, "e": 29.36, "ec": 43.44, "n": 32}, {"m": "BrotherHobby Avenger 2808", "kv": 1500, "R": 0.2169992045369223, "Ke": 0.0027822555725873525, "kvfit": 3432, "e": 31.87, "ec": 10.57, "n": 23}, {"m": "BrotherHobby Avenger 2510", "kv": 1250, "R": 0.03452577338943361, "Ke": 0.015927262062832064, "kvfit": 600, "e": 31.88, "ec": 206.01, "n": 24}, {"m": "VCI HOBBY Spark 1605", "kv": 3650, "R": 0.2803807271018865, "Ke": 0.00417353012862174, "kvfit": 2288, "e": 33.03, "ec": 13.49, "n": 48}, {"m": "T-Motor F90 2806.5", "kv": 1300, "R": 0.19087157419777967, "Ke": 0.006958409640832819, "kvfit": 1372, "e": 40.53, "ec": 32.7, "n": 77}, {"m": "T-Motor Velox V2306 V3.0 2306", "kv": 1500, "R": 0.30026211775525957, "Ke": 0.0038700405771247403, "kvfit": 2467, "e": 47.57, "ec": 9.87, "n": 84}, {"m": "BrotherHobby VS 2207", "kv": 2400, "R": 0.12982989890761729, "Ke": 0.0037501539143333026, "kvfit": 2546, "e": 59.41, "ec": 40.11, "n": 24}, {"m": "T-Motor Velox V2207 V3.0 2207", "kv": 1500, "R": 0.22082437781887104, "Ke": 0.004371719513682945, "kvfit": 2184, "e": 70.21, "ec": 20.12, "n": 99}, {"m": "BrotherHobby VY 1507", "kv": 4150, "R": 0.30044075519856417, "Ke": 0.0029005717393858674, "kvfit": 3292, "e": 184.91, "ec": 29.91, "n": 32}];
+const sel = document.getElementById('motor');
+MOTORS.forEach((m, k) => { const o = document.createElement('option'); o.value = k; o.textContent = m.m + ' (KV ' + m.kv + ')'; sel.appendChild(o); });
+const el = id => document.getElementById(id);
+const G = 9.81, RHO = 1.225;
+
+function simulate(motor, p) {
+  const dt = 0.005, tEnd = 40;
+  let v = 0, t = 0, t10 = null, traction = false;
+  const trace = [];
+  while (t < tEnd) {
+    const wm = v / p.wheel * p.gear;
+    const iAvail = (p.v - motor.Ke * wm) / motor.R;
+    const i = Math.max(0, Math.min(p.current, iAvail));
+    const torque = motor.Ke * i;
+    let f = torque * p.gear * 0.9 / p.wheel;
+    const fTraction = 0.9 * p.mass * G;
+    if (f > fTraction) { f = fTraction; traction = true; }
+    const fRoll = 0.02 * p.mass * G;
+    const fDrag = 0.5 * RHO * 0.9 * 0.05 * v * v;
+    const a = (f - fRoll - fDrag) / p.mass;
+    if (a < 0.02 && v > 0) break;
+    v = Math.max(0, v + a * dt); t += dt;
+    if (t10 === null && v >= 10) t10 = t;
+    if (Math.round(t * 100) % 5 === 0) trace.push([t, v * 3.6]);
+  }
+  const wm = v / p.wheel * p.gear;
+  const iTop = Math.max(0, Math.min(p.current, (p.v - motor.Ke * wm) / motor.R));
+  return { top: v * 3.6, t10, iTop, trace, traction };
+}
+
+function draw(trace, label) {
+  const c = el('c'), ctx = c.getContext('2d'), W = c.width, H = c.height, pad = 60;
+  ctx.clearRect(0, 0, W, H);
+  const tmax = Math.max(...trace.map(p => p[0]), 1), vmax = Math.max(...trace.map(p => p[1]), 1) * 1.15;
+  ctx.strokeStyle = '#2c3540'; ctx.beginPath(); ctx.moveTo(pad, H-pad); ctx.lineTo(W-20, H-pad); ctx.moveTo(pad, 20); ctx.lineTo(pad, H-pad); ctx.stroke();
+  ctx.fillStyle = '#9aa7b4'; ctx.font = '18px sans-serif';
+  for (let k = 0; k <= 4; k++) {
+    const y = H - pad - (k/4) * (H - pad - 30);
+    ctx.strokeStyle = '#1c232b'; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W-20, y); ctx.stroke();
+    ctx.fillText((vmax*k/4).toFixed(0), 12, y + 6);
+  }
+  ctx.fillText('km/h', pad + 8, 26);
+  for (let k = 0; k <= 4; k++) {
+    const x = pad + (k/4) * (W - pad - 30);
+    ctx.strokeStyle = '#1c232b'; ctx.beginPath(); ctx.moveTo(x, H-pad); ctx.lineTo(x, 20); ctx.stroke();
+    ctx.fillStyle = '#9aa7b4'; ctx.fillText((tmax*k/4).toFixed(1), x - 8, H - pad + 26);
+  }
+  ctx.fillStyle = '#9aa7b4'; ctx.fillText('time (s)', pad, H - pad + 50);
+  ctx.strokeStyle = '#7ee2a8'; ctx.lineWidth = 2.5; ctx.beginPath();
+  trace.forEach((p, i) => {
+    const x = pad + (p[0] / tmax) * (W - pad - 30), y = H - pad - (p[1] / vmax) * (H - pad - 30);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = '#e6edf3'; ctx.font = '20px sans-serif'; ctx.fillText(label, pad + 12, 60);
+}
+
+function update() {
+  const m = MOTORS[+sel.value];
+  const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value };
+  el('vv').textContent = p.v.toFixed(1); el('gv').textContent = p.gear.toFixed(1);
+  el('wv').textContent = Math.round(p.wheel*1000) + ' mm'; el('mv').textContent = p.mass.toFixed(1);
+  el('iv').textContent = p.current;
+  el('fiterr').textContent = m.e.toFixed(1) + '% speed, ' + m.ec.toFixed(2) + ' A';
+  const r = simulate(m, p);
+  el('top').textContent = r.top.toFixed(1) + ' km/h';
+  el('t10').textContent = r.t10 === null ? 'not reached' : r.t10.toFixed(2) + ' s';
+  el('itop').textContent = r.iTop.toFixed(1) + ' A';
+  draw(r.trace, m.m);
+}
+['motor','v','g','w','m','i'].forEach(id => { el(id).addEventListener('input', update); });
+update();
+</script>
+</body></html>

@@ -1,0 +1,99 @@
+"""Fit a lumped DC/BLDC motor model to measured bench rows.
+
+Model, per bench row, with the ESC duty d = throttle/100:
+
+    V_batt * d = R * I + Ke * w + V0        (V0 optional, a fixed ESC/wiring drop)
+
+w in rad/s, Ke in V*s/rad, R in ohm. Ke is also the torque constant Kt in N*m/A
+for an ideal machine, so the fit gives both the electrical and the mechanical side.
+
+Identifiability note: inside one prop at one voltage, I and w are almost
+proportional, so R and Ke cannot be separated. They are separated by pooling
+rows across props and battery voltages for the same motor and KV, which is what
+this module does.
+"""
+import math
+import numpy as np
+
+
+def _design(rows, with_offset):
+    A = [[r["current_a"], r["rpm"] * 2 * math.pi / 60.0] for r in rows]
+    if with_offset:
+        A = [row + [1.0] for row in A]
+    b = [r["voltage_v"] * r["throttle"] / 100.0 for r in rows]
+    return np.array(A, dtype=float), np.array(b, dtype=float)
+
+
+def fit_model(rows, with_offset=False, robust=True, iterations=6, huber_k=1.5):
+    """Least squares fit, optionally robust (Huber IRLS) so single bad bench rows cannot drag it."""
+    A, b = _design(rows, with_offset)
+    w = np.ones(len(b))
+    sol = None
+    for _ in range(iterations if robust else 1):
+        Aw = A * w[:, None]
+        bw = b * w
+        sol, *_ = np.linalg.lstsq(Aw, bw, rcond=None)
+        if not robust:
+            break
+        resid = A @ sol - b
+        scale = np.median(np.abs(resid)) or 1e-9
+        w = np.minimum(1.0, huber_k * scale / np.maximum(np.abs(resid), 1e-12))
+    R, Ke = float(sol[0]), float(sol[1])
+    V0 = float(sol[2]) if with_offset else 0.0
+    return {"R_ohm": R, "Ke": Ke, "V0_v": V0,
+            "kv_fit_rpm_per_v": 60.0 / (2 * math.pi * Ke) if Ke else float("nan")}
+
+
+def physically_valid(model, r_min=1e-4, r_max=5.0):
+    """Reject only non-physical fits.
+
+    A disagreement between the fitted Kv and the labelled Kv is NOT grounds for exclusion:
+    the label comes from marketing copy and the bench row is the measurement. Mismatches are
+    reported as a finding instead, so a good fit is never thrown away for disagreeing with a label.
+    """
+    if not (r_min < model["R_ohm"] < r_max):
+        return False, "resistance out of range"
+    if not (model["Ke"] > 0):
+        return False, "non-positive Ke"
+    return True, "ok"
+
+
+def predict(model, row):
+    """Predict speed from current and current from speed at this row's operating point."""
+    w = row["rpm"] * 2 * math.pi / 60.0
+    v_eff = row["voltage_v"] * row["throttle"] / 100.0 - model["V0_v"]
+    w_hat = (v_eff - model["R_ohm"] * row["current_a"]) / model["Ke"]
+    i_hat = (v_eff - model["Ke"] * w) / model["R_ohm"]
+    return w_hat, i_hat
+
+
+def score(model, rows, min_current_a=0.3, pct_current_floor_a=1.0):
+    """Median absolute percentage error on speed, plus current error in amps and in percent.
+
+    Current is scored in amps across all rows, and in percent only above 1 A where the
+    percentage is meaningful. Below that the resistance term dominates and a small
+    absolute error becomes a huge percentage.
+    """
+    ew, ei_abs, ei_pct = [], [], []
+    for r in rows:
+        w = r["rpm"] * 2 * math.pi / 60.0
+        w_hat, i_hat = predict(model, r)
+        if w > 0:
+            ew.append(abs(w_hat - w) / w * 100.0)
+        if r["current_a"] >= min_current_a:
+            ei_abs.append(abs(i_hat - r["current_a"]))
+        if r["current_a"] >= pct_current_floor_a:
+            ei_pct.append(abs(i_hat - r["current_a"]) / r["current_a"] * 100.0)
+    return {
+        "err_speed_pct": float(np.median(ew)) if ew else None,
+        "err_current_abs_a": float(np.median(ei_abs)) if ei_abs else None,
+        "err_current_pct": float(np.median(ei_pct)) if ei_pct else None,
+        "n": len(rows),
+    }
+
+
+def split_by_prop(rows, hold_prop):
+    """Train on every prop but one, test on the held-out prop. Never splits within a prop."""
+    train = [r for r in rows if r["prop"] != hold_prop]
+    test = [r for r in rows if r["prop"] == hold_prop]
+    return train, test
