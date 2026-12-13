@@ -36,6 +36,8 @@ drivelab does two things and refuses to blur them.
 
 `demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, gear, wheel, mass and current-limit sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
 
+The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, so the picture cannot drift away from the page it links to.
+
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace and the measured fit table" width="620"></a>
 </p>
@@ -154,6 +156,7 @@ drivelab/__main__.py        CLI: fit, sim
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/build_demo.py         generates the static demo page from the result files
+tools/make_screenshot.py    re-captures results/demo_screenshot.png from the demo page
 results/                    fitted parameters, report, figures, GIF
 docs/                       hand-drawn diagrams for this README
 demo/index.html             the interactive page, no build step
