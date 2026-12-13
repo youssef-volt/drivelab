@@ -1,94 +1,160 @@
-# drivelab
+<p align="center">
+  <img src="docs/hero.svg" alt="drivelab: size an electric drivetrain from measured motor data" width="880">
+</p>
 
-Size an electric drivetrain from measured motor data, and see the model's error next to every number.
+<p align="center">
+  <a href="demo/index.html"><b>Interactive demo</b></a> &nbsp;·&nbsp;
+  <a href="results/fit_report.md">Full fit report</a> &nbsp;·&nbsp;
+  <a href="#method">Method</a> &nbsp;·&nbsp;
+  <a href="#limits">Limits</a> &nbsp;·&nbsp;
+  <a href="#reproduce-it">Reproduce it</a>
+</p>
 
-Status: first public release. The demo is the downloadable `demo/index.html` in this repo; there is no hosted version yet. The results in `results/` come from one run against the FPV-DB dataset snapshot of 2026-12-09.
+<p align="center">
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0b7285?style=flat-square">
+  <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20%C2%B7%20matplotlib-0b7285?style=flat-square">
+  <img alt="bench data" src="https://img.shields.io/badge/bench%20data-FPV--DB%20%C2%B7%20CC%20BY%204.0-1f6f43?style=flat-square">
+  <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
+  <img alt="code licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-6b7280?style=flat-square">
+</p>
 
-One thing to be clear about before using it: the bench data is propellers, not wheels. The default motor in the page is the one whose bench fit was best, which is a drone motor, and a good propeller fit is not evidence that the vehicle numbers are right for a car. The vehicle half is a simulation.
+**Fit a motor model to real bench data, then size a car around the motor, with the fit's own error printed next to every number.**
 
-`demo/index.html` is a self-contained interactive page: pick a fitted motor, move the battery, gear, wheel, mass and current-limit sliders, and read the simulated result with the motor's bench fit error shown beside it. `results/gear_sweep.gif` is a gear-ratio sweep from the same code.
+drivelab does two things and refuses to blur them.
 
-## What it does, in two separate halves
+1. **Measured.** It fits a two-parameter motor model to real propeller bench rows (throttle, voltage, current, rpm), then scores that fit on a propeller that was held out of the fit. Those errors are measurements.
+2. **Simulated.** It takes a fitted motor, puts it behind a gearbox and two wheels, and integrates a point-mass car. Top speed, launch time and current draw are what the assumptions produce. No part of that has been checked against a real vehicle.
 
-1. **Measured.** Fits a lumped motor model to real bench rows (throttle, voltage, current, rpm) and scores it on a propeller that was held out of the fit. Everything in `results/fit_report.md` is measured data and a fit error.
-2. **Simulated.** Takes a fitted motor and simulates a vehicle: top speed, 0-to-target time, current draw. This half is a simulation with stated assumptions and is **not validated against any real vehicle**.
+|  | **Measured** | **Simulated** |
+|---|---|---|
+| Input | FPV-DB bench rows: throttle, volts, amps, rpm | gear ratio, wheel radius, mass, current limit, drag |
+| Output | R, Ke, and the held-out error of each motor | top speed, 0 to 10 m/s, current at top speed |
+| Evidence | 51 motors scored on a propeller never used in the fit | none. No car, no dyno, no track time |
+| Trust it for | comparing motors, checking a datasheet | ranking drivetrain choices, not predicting a real car |
 
-The two halves are kept apart on purpose. Do not quote a simulated number as a measurement.
+## The demo
 
-## Quickstart
+`demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, gear, wheel, mass and current-limit sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
 
-```bash
-# 1. get the data (not vendored, see data/ATTRIBUTION.md)
-curl -L -o motors.json https://raw.githubusercontent.com/fpvdb/fpv-db-data/main/motors.json
+<p align="center">
+  <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace and the measured fit table" width="620"></a>
+</p>
 
-# 2. fit the motor models and write the report + plots
-python3 -m drivelab fit --data motors.json --out results
-
-# 3. simulate a vehicle on the best-fitting motor
-python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 --wheel 0.035 --mass 1.2 --current 30 --target 10
-
-# 4. tests
-python3 tests/test_drivelab.py
-
-# 5. static demo page from the result files
-python3 tools/build_demo.py   # writes demo/index.html
-```
-
-Requires Python 3, numpy and matplotlib.
+<p align="center">
+  <img src="results/gear_sweep.gif" alt="animated simulated gear-ratio sweep: top speed falls as gear ratio rises" width="820">
+  <br>
+  <sub>Gear ratio sweep from the same simulation: 64 km/h at gear 2, 38 km/h at the demo default of 6, 20 km/h at 12. Simulated, not validated.</sub>
+</p>
 
 ## Method
 
-With the ESC duty `d = throttle/100`, per bench row:
+<p align="center">
+  <img src="docs/pipeline.svg" alt="pipeline: bench rows, design matrix, least squares fit, held-out propeller, then the simulated vehicle" width="880">
+</p>
+
+With the ESC duty `d = throttle/100`, every bench row gives one linear equation:
 
 ```
 V_batt * d = R * I + Ke * w  (+ V0)
 ```
 
-`w` in rad/s, `Ke` in V·s/rad, `R` in ohm. For an ideal machine `Ke` is also the torque constant in N·m/A, so one fit gives the electrical and the mechanical side. `V0` is an optional fixed ESC/wiring drop; it is kept only when it improves held-out error.
+`w` is in rad/s, `Ke` in V·s/rad, `R` in ohm. For an ideal machine `Ke` is also the torque constant in N·m/A, so a single fit covers the electrical and the mechanical side. `V0` is an optional fixed ESC and wiring drop, kept only when it improves the held-out error.
 
-`R` and `Ke` cannot be separated inside one propeller at one voltage, because current and speed are then nearly proportional. They are identified by pooling every prop and battery voltage for the same motor and KV. Validation therefore holds out an entire propeller: fit on the others, score on the one left out. A held-out prop is a harder test than a random row split.
+Inside one propeller at one voltage, current and speed are almost proportional, so `R` and `Ke` cannot be separated from that data alone. They are identified by pooling every propeller and battery voltage recorded for the same motor and KV. Validation therefore holds out an entire propeller: fit on the others, score on the one left out. A held-out propeller is a harder test than a random row split, and the errors below are larger because of it. The fit uses Huber reweighting, so one bad bench row cannot drag the whole fit.
 
-Vehicle side: point mass, wheel radius, gear ratio, rolling resistance, aerodynamic drag, drivetrain efficiency, current limit and a traction cap `mu*m*g`. Integrated at 1 ms.
+The vehicle side is a point mass with wheel radius, gear ratio, rolling resistance, aerodynamic drag, drivetrain efficiency, a current limit and a traction cap `mu*m*g`, integrated at 1 ms.
 
-## Results from the included run (measured side)
+## Results, measured side
 
-- 76 candidate motors had bench rows; 51 had enough usable rows and more than one propeller to fit and validate. Every skip reason is counted in the report.
-- median held-out speed error 10.8%
-- best 0.6% (T-Motor IT'S 2306.5, KV 1750), 90th percentile 33.0%, worst 184.9%
-- median fitted Kv / labelled Kv 0.92; the labelled Kv disagrees with the bench fit by more than 40% in 7 of 51 motors. Those fits are kept, because the label is marketing copy and the bench row is the measurement.
-- median current error 12.5 A, which is the weak part (see Limits)
-- the fit is robust (Huber reweighting), so one bad bench row cannot drag it
+<p align="center">
+  <img src="results/validation.png" alt="left: predicted vs measured rpm for the best motor on a held-out propeller; right: held-out speed error of all 51 scored motors" width="880">
+</p>
 
-Simulated side, same run (clearly not a measurement): with the best-fitting motor, a 1.2 kg car on 11.1 V, gear 6, 35 mm wheels, 30 A limit, the simulation gives 37.7 km/h top speed and 1.34 s to 10 m/s.
+The dataset holds 200 motors. 76 of them carry usable bench rows, and 51 of those could be fitted and validated. Every skip is counted rather than quietly dropped: 135 motors had too few usable rows (124 of them publish no bench rows at all), 5 had a single propeller, 9 had no identifiable fit. Nothing was excluded for being inconvenient.
 
-`results/demo_screenshot.png` is a headless screenshot of `demo/index.html`; the chart labels there are still rough and the page is a draft.
+| Motor | Kv label | R (mOhm) | Ke (V·s/rad) | fitted Kv | held-out speed error | current error |
+|---|---|---|---|---|---|---|
+| T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | **0.6%** | 0.48 A |
+| T-Motor IT'S 2208 | 1750 | 147.9 | 0.00563 | 1696 | 0.7% | 0.32 A |
+| VCI HOBBY 2207 LT (Fire) | 2160 | 172.4 | 0.00416 | 2295 | 0.9% | 0.47 A |
+| VCI HOBBY Yuki Savage 2207 | 2120 | 133.9 | 0.00414 | 2308 | 1.1% | 0.72 A |
+| T-Motor F1203 | 7000 | 512.2 | 0.00167 | 5715 | 1.6% | 0.12 A |
+| Axisflying AE 2207 | 1850 | 81.1 | 0.00670 | 1425 | 3.1% | 7.00 A |
+| T-Motor Velox V2306 V3.0 | 1500 | 300.3 | 0.00387 | 2467 | 47.6% | 9.87 A |
+| BrotherHobby VS 2207 | 2400 | 129.8 | 0.00375 | 2546 | 59.4% | 40.11 A |
+| BrotherHobby VY 1507 | 4150 | 300.4 | 0.00290 | 3292 | **184.9%** | 29.91 A |
 
-Full table: `results/fit_report.md`, machine-readable: `results/fit_results.json`, plots: `results/fit_plot.png`, `results/vehicle_plot.png`.
+Median held-out speed error 10.8%, 90th percentile 33.0%. The worst motor is useless for prediction and stays in the table anyway. All 51 rows are in [results/fit_report.md](results/fit_report.md), machine-readable in `results/fit_results.json`.
+
+<p align="center">
+  <img src="results/error_landscape.png" alt="left: Kv printed on the datasheet against Kv from the bench fit, with a 40 percent band; right: held-out speed error against held-out current error" width="880">
+</p>
+
+Two things the figures make hard to miss:
+
+- **The printed Kv is marketing copy, the bench row is the measurement.** The fitted Kv lands within 40% of the printed label for most motors, but 7 of 51 miss by more than that, and the median fitted-to-labelled ratio is 0.92. Fits are kept when they disagree with the label, because the label is not evidence.
+- **Speed is the trustworthy output, current is indicative.** Median current error is 12.5 A. At low current the resistance term dominates, so a small absolute miss becomes a large percentage, and ESC switching losses, battery sag and hot windings are not modelled at all.
+
+## Results, simulated side
+
+<p align="center">
+  <img src="results/gear_map.png" alt="simulated top speed, launch time and current at top speed against gear ratio" width="880">
+</p>
+
+One fitted motor, one 1.2 kg car on 11.1 V with 35 mm wheels and a 30 A limit. Gear ratio decides the outcome: peak top speed 64 km/h at gear 2.0, 37.8 km/h and 1.34 s to 10 m/s at the demo default of 6, and above roughly gear 6 the car never reaches 10 m/s at all. These are simulation outputs, and the plot says so in its own title.
+
+## Reproduce it
+
+```bash
+# 1. get the bench data (not vendored, see data/ATTRIBUTION.md)
+curl -L -o motors.json https://raw.githubusercontent.com/fpvdb/fpv-db-data/main/motors.json
+
+# 2. fit every motor, validate on a held-out propeller, write the report and the data
+python3 -m drivelab fit --data motors.json --out results
+
+# 3. simulate a car on the best-fitting motor
+python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 \
+        --wheel 0.035 --mass 1.2 --current 30 --target 10
+
+# 4. rebuild every figure in this README from the committed result files
+python3 tools/make_figures.py
+
+# 5. tests, no pytest needed
+python3 tests/test_drivelab.py
+```
+
+Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic.
+
+Requires Python 3.10+, numpy and matplotlib.
 
 ## Limits
 
-- **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor; it stays in the table rather than being filtered out. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range.
-- **Current is not modelled well.** At low current the resistance term dominates and a small absolute error becomes a large percentage; ESC switching losses, battery sag and phase resistance change with temperature are all missing. Speed is the trustworthy output, current is indicative.
-- **One load family.** The bench rows are propellers. A wheel and gearbox load the motor differently, so a fit that is good on props is not proof of a good vehicle prediction.
-- **Collinear groups fail.** When a motor's rows come from one prop at one voltage, `R` and `Ke` trade off against each other and the fit can be badly wrong (the worst case above). Those rows are reported, not hidden.
-- **No production spread.** One motor's bench data does not describe another unit of the same model.
-- **Simulated vehicle is unvalidated.** No real vehicle, no dyno, no track time. The 0-to-target time and top speed are what the assumptions produce, nothing more.
-- **No thermal model yet.** Motor heating and derating are not simulated.
+- **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
+- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses, no battery sag, no temperature dependence. Read current as a direction, not a value.
+- **One load family.** The bench rows are propellers. A wheel and a gearbox load a motor differently, so a good propeller fit is not proof of a good car prediction.
+- **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
+- **No production spread.** One motor's bench data says nothing about another unit of the same model.
+- **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
+- **No thermal model.** Heating and derating are not simulated.
 
 ## Data and licence
 
-Data: FPV-DB open dataset, CC BY 4.0, attribution to https://fpv-db.com required. Details in `data/ATTRIBUTION.md`. The dataset is not vendored in this repo; the figures, tables and GIF here are derived from it and credit it.
+Bench data: the FPV-DB open dataset, CC BY 4.0, attribution to [fpv-db.com](https://fpv-db.com) required. Source, DOI, the exact snapshot and the fields used are listed in [data/ATTRIBUTION.md](data/ATTRIBUTION.md). The dataset is not vendored here; the tables, figures and GIF in this repository are derived from it and credit it.
 
 Code licence: not chosen yet. Until one is added, the code is not licensed for reuse.
 
 ## Layout
 
 ```
-drivelab/data.py      dataset loading and cell coercion
-drivelab/fit.py       least-squares motor model, prediction, scoring, prop split
-drivelab/vehicle.py   point-mass vehicle simulation
-drivelab/report.py    report and plot generation
-drivelab/__main__.py  CLI: fit, sim
-tests/                runnable without pytest
-tools/build_demo.py   generates the static demo page from results
+drivelab/data.py            dataset loading and cell coercion
+drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
+drivelab/vehicle.py         point-mass vehicle simulation
+drivelab/report.py          report generation, held-out predictions
+drivelab/__main__.py        CLI: fit, sim
+tests/test_drivelab.py      runs without pytest
+tools/make_figures.py       rebuilds every README figure from the result files
+tools/build_demo.py         generates the static demo page from the result files
+results/                    fitted parameters, report, figures, GIF
+docs/                       hand-drawn diagrams for this README
+demo/index.html             the interactive page, no build step
 ```

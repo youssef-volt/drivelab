@@ -55,6 +55,11 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
                              "reason": why,
                              "err_speed_pct": best["score"]["err_speed_pct"]})
             continue
+        holdout = {"rpm": [], "i": []}
+        for r in test:
+            w_hat, i_hat = fit.predict(best["model"], r)
+            holdout["rpm"].append([round(r["rpm"], 1), round(w_hat * 60.0 / (2 * math.pi), 1)])
+            holdout["i"].append([round(r["current_a"], 2), round(i_hat, 2)])
         rows_out.append({
             "motor": f"{motor.get('brand','')} {motor.get('model','')}".strip(),
             "slug": motor.get("slug"),
@@ -72,6 +77,7 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             "n_train": len(train),
             "n_test": len(test),
             "with_offset": best["with_offset"],
+            "holdout": holdout,
         })
     rows_out.sort(key=lambda r: r["err_speed_pct"])
     return rows_out, {"considered": considered, "scored": len(rows_out),

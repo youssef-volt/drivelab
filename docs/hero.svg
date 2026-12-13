@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="330" viewBox="0 0 1200 330" role="img" aria-label="drivelab: size an electric drivetrain from measured motor data">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#12202b"/>
+    </linearGradient>
+    <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse">
+      <path d="M26 0H0V26" fill="none" stroke="#1b2530" stroke-width="1"/>
+    </pattern>
+    <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#4d5b68"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="330" fill="url(#bg)"/>
+  <rect width="1200" height="330" fill="url(#grid)" opacity="0.6"/>
+  <rect x="0" y="0" width="1200" height="4" fill="#0b7285"/>
+
+  <!-- title block -->
+  <text x="64" y="102" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="54" font-weight="700" fill="#f0f6fc" letter-spacing="0.5">drivelab</text>
+  <text x="64" y="146" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" fill="#9aa7b4">Size an electric drivetrain from measured motor data,</text>
+  <text x="64" y="173" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" fill="#9aa7b4">with the fit's own error printed beside every number.</text>
+
+  <!-- split chips -->
+  <rect x="64" y="197" width="178" height="34" rx="17" fill="#0f2f1d" stroke="#1f6f43"/>
+  <circle cx="88" cy="214" r="5" fill="#3fb950"/>
+  <text x="102" y="219" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#7ee2a8" letter-spacing="0.6">MEASURED</text>
+
+  <rect x="256" y="197" width="196" height="34" rx="17" fill="#2a1f0c" stroke="#7a5410"/>
+  <circle cx="280" cy="214" r="5" fill="#e8b45f"/>
+  <text x="294" y="219" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#e8c07d" letter-spacing="0.6">SIMULATED</text>
+
+  <!-- stats -->
+  <g font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="64" y="286" font-size="26" font-weight="700" fill="#f0f6fc">51</text>
+    <text x="64" y="305" font-size="11.5" fill="#8b9aa8">motors scored</text>
+    <line x1="188" y1="266" x2="188" y2="309" stroke="#263140"/>
+    <text x="210" y="286" font-size="26" font-weight="700" fill="#f0f6fc">10.8%</text>
+    <text x="210" y="305" font-size="11.5" fill="#8b9aa8">median held-out error</text>
+    <line x1="374" y1="266" x2="374" y2="309" stroke="#263140"/>
+    <text x="396" y="286" font-size="26" font-weight="700" fill="#3fb950">0.6%</text>
+    <text x="396" y="305" font-size="11.5" fill="#8b9aa8">best motor</text>
+    <line x1="504" y1="266" x2="504" y2="309" stroke="#263140"/>
+    <text x="526" y="286" font-size="26" font-weight="700" fill="#e8590c">184.9%</text>
+    <text x="526" y="305" font-size="11.5" fill="#8b9aa8">worst, kept in the table</text>
+  </g>
+
+  <!-- schematic: measured chain -->
+  <g font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif">
+    <rect x="646" y="56" width="150" height="58" rx="8" fill="#151d26" stroke="#2b3846"/>
+    <text x="721" y="80" font-size="12.5" fill="#e6edf3" text-anchor="middle">bench rows</text>
+    <text x="721" y="98" font-size="10.5" fill="#7d8b99" text-anchor="middle">throttle V I rpm</text>
+
+    <line x1="800" y1="85" x2="826" y2="85" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw)"/>
+
+    <rect x="832" y="56" width="150" height="58" rx="8" fill="#151d26" stroke="#2b3846"/>
+    <text x="907" y="80" font-size="12.5" fill="#e6edf3" text-anchor="middle">fit R, Ke</text>
+    <text x="907" y="98" font-size="10.5" fill="#7d8b99" text-anchor="middle">Huber least squares</text>
+
+    <line x1="986" y1="85" x2="1012" y2="85" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw)"/>
+
+    <rect x="1018" y="56" width="150" height="58" rx="8" fill="#151d26" stroke="#2b3846"/>
+    <text x="1093" y="80" font-size="12.5" fill="#e6edf3" text-anchor="middle">held-out prop</text>
+    <text x="1093" y="98" font-size="10.5" fill="#7d8b99" text-anchor="middle">error, not a guess</text>
+
+    <text x="646" y="140" font-size="11" fill="#7d8b99">measured on a propeller bench, one whole propeller held out of every fit</text>
+    <line x1="646" y1="156" x2="1168" y2="156" stroke="#263140" stroke-dasharray="4 5"/>
+
+    <rect x="646" y="180" width="160" height="58" rx="8" fill="#151d26" stroke="#3b4a58"/>
+    <text x="726" y="204" font-size="12.5" fill="#e6edf3" text-anchor="middle">motor model</text>
+    <text x="726" y="222" font-size="10.5" fill="#7d8b99" text-anchor="middle">Ke, R from the fit</text>
+
+    <line x1="810" y1="209" x2="836" y2="209" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw)"/>
+
+    <rect x="842" y="180" width="160" height="58" rx="8" fill="#151d26" stroke="#3b4a58"/>
+    <text x="922" y="204" font-size="12.5" fill="#e6edf3" text-anchor="middle">gear, wheel, mass</text>
+    <text x="922" y="222" font-size="10.5" fill="#7d8b99" text-anchor="middle">drag, roll, 30 A limit</text>
+
+    <line x1="1006" y1="209" x2="1032" y2="209" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw)"/>
+
+    <rect x="1038" y="180" width="130" height="58" rx="8" fill="#2a1f0c" stroke="#7a5410"/>
+    <text x="1103" y="204" font-size="12.5" fill="#e8c07d" text-anchor="middle">km/h, 0-10 s</text>
+    <text x="1103" y="222" font-size="10.5" fill="#a98a52" text-anchor="middle">simulation</text>
+
+    <text x="646" y="262" font-size="11" fill="#7d8b99">simulated with stated assumptions, never validated against a real car</text>
+  </g>
+</svg>

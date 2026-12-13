@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-label="drivelab pipeline: measured bench data on the left, simulation on the right">
+  <defs>
+    <marker id="arw2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#4d5b68"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="340" fill="#0d1117"/>
+
+  <!-- band labels -->
+  <rect x="40" y="22" width="880" height="26" rx="6" fill="#0f2f1d" stroke="#1f6f43"/>
+  <text x="56" y="40" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#7ee2a8" letter-spacing="0.8">MEASURED  ·  FPV-DB propeller bench data, CC BY 4.0</text>
+
+  <rect x="936" y="22" width="224" height="26" rx="6" fill="#2a1f0c" stroke="#7a5410"/>
+  <text x="952" y="40" font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e8c07d" letter-spacing="0.8">SIMULATED  ·  assumptions</text>
+
+  <!-- boxes -->
+  <g font-family="DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif">
+    <rect x="40" y="76" width="196" height="104" rx="10" fill="#151d26" stroke="#2b3846"/>
+    <text x="60" y="104" font-size="14" font-weight="700" fill="#e6edf3">bench rows</text>
+    <text x="60" y="128" font-size="11.5" fill="#8b9aa8">throttle, voltage,</text>
+    <text x="60" y="145" font-size="11.5" fill="#8b9aa8">current, rpm</text>
+    <text x="60" y="166" font-size="11" fill="#5f6e7d">one row per bench point</text>
+
+    <line x1="240" y1="128" x2="266" y2="128" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw2)"/>
+
+    <rect x="272" y="76" width="196" height="104" rx="10" fill="#151d26" stroke="#2b3846"/>
+    <text x="292" y="104" font-size="14" font-weight="700" fill="#e6edf3">design matrix</text>
+    <text x="292" y="128" font-size="11.5" fill="#8b9aa8">V·d = R·I + Ke·ω + V0</text>
+    <text x="292" y="145" font-size="11.5" fill="#8b9aa8">d = throttle / 100</text>
+    <text x="292" y="166" font-size="11" fill="#5f6e7d">pooled across props</text>
+
+    <line x1="472" y1="128" x2="498" y2="128" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw2)"/>
+
+    <rect x="504" y="76" width="196" height="104" rx="10" fill="#151d26" stroke="#2b3846"/>
+    <text x="524" y="104" font-size="14" font-weight="700" fill="#e6edf3">Huber least squares</text>
+    <text x="524" y="128" font-size="11.5" fill="#8b9aa8">R in ohm, Ke in V·s/rad,</text>
+    <text x="524" y="145" font-size="11.5" fill="#8b9aa8">optional fixed V0</text>
+    <text x="524" y="166" font-size="11" fill="#5f6e7d">one bad row cannot drag it</text>
+
+    <line x1="704" y1="128" x2="730" y2="128" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw2)"/>
+
+    <rect x="736" y="76" width="196" height="104" rx="10" fill="#151d26" stroke="#1f6f43"/>
+    <text x="756" y="104" font-size="14" font-weight="700" fill="#e6edf3">held-out propeller</text>
+    <text x="756" y="128" font-size="11.5" fill="#8b9aa8">fit on every prop but one,</text>
+    <text x="756" y="145" font-size="11.5" fill="#8b9aa8">score on the one left out</text>
+    <text x="756" y="166" font-size="11" fill="#5f6e7d">the error on the banner</text>
+
+    <!-- divider -->
+    <line x1="958" y1="60" x2="958" y2="230" stroke="#3b4a58" stroke-width="1.2" stroke-dasharray="5 6"/>
+    <text x="952" y="196" font-size="10.5" fill="#6b7a89" text-anchor="end">measurement ends</text>
+
+    <line x1="972" y1="128" x2="996" y2="128" stroke="#4d5b68" stroke-width="1.5" marker-end="url(#arw2)"/>
+
+    <rect x="1002" y="76" width="158" height="104" rx="10" fill="#2a1f0c" stroke="#7a5410"/>
+    <text x="1022" y="104" font-size="14" font-weight="700" fill="#e8c07d">vehicle</text>
+    <text x="1022" y="128" font-size="11.5" fill="#a98a52">gear, wheel, mass,</text>
+    <text x="1022" y="145" font-size="11.5" fill="#a98a52">drag, roll, 30 A</text>
+    <text x="1022" y="166" font-size="11" fill="#7d6a45">1 ms integration</text>
+
+    <!-- footer -->
+    <line x1="40" y1="222" x2="1160" y2="222" stroke="#1b2530"/>
+    <text x="40" y="252" font-size="12.5" fill="#8b9aa8">Reproduce all of it:</text>
+    <text x="40" y="278" font-size="13" fill="#e6edf3" font-family="DejaVu Sans Mono, Consolas, monospace">python3 -m drivelab fit --data motors.json --out results</text>
+    <text x="40" y="302" font-size="13" fill="#e6edf3" font-family="DejaVu Sans Mono, Consolas, monospace">python3 tools/make_figures.py</text>
+    <text x="560" y="278" font-size="12" fill="#6b7a89">dataset not vendored: fetched from the fpv-db source, credited in data/ATTRIBUTION.md</text>
+    <text x="560" y="302" font-size="12" fill="#6b7a89">figures rebuilt from results/fit_results.json alone, no dataset needed</text>
+  </g>
+</svg>
