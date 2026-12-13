@@ -36,10 +36,12 @@ drivelab does two things and refuses to blur them.
 
 `demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, gear, wheel, mass and current-limit sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
 
+It also answers the question the other way round. Set a target top speed and a gear ratio and it runs the simulation over all 51 fitted motors, lists the ones that reach it, and prints each one's held-out bench error next to the answer: a motor that reaches 40 km/h but whose model is off by 20% is a worse answer than one that reaches it with a 1% model, and the table says which is which.
+
 The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, so the picture cannot drift away from the page it links to.
 
 <p align="center">
-  <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace and the measured fit table" width="620"></a>
+  <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace, the motor search table and the measured fit table" width="760"></a>
 </p>
 
 <p align="center">

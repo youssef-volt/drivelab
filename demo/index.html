@@ -62,6 +62,25 @@
   </div>
 </div>
 
+<h2>Which motor reaches it</h2>
+<div class="panel">
+  <div class="controls">
+    <label for="tspeed">target top speed (km/h)</label>
+    <input id="tspeed" type="range" min="10" max="80" step="1" value="40">
+    <div class="row"><span>10</span><span id="tspeedv">40</span></div>
+    <label for="tgear">gear ratio for the search (motor : wheel)</label>
+    <input id="tgear" type="range" min="1" max="20" step="0.1" value="6">
+    <div class="row"><span>1</span><span id="tgearv">6.0</span></div>
+    <p class="note">Battery, wheel radius, mass and current limit come from the sliders above, so this answers the question for the car you set there.</p>
+  </div>
+  <div>
+    <div class="row" style="margin-bottom:8px"><span>fitted motors that reach it</span><span id="nreach">—</span></div>
+    <table><tr><th>motor</th><th>kv label</th><th>fitted Kv</th><th>bench error</th><th>top speed</th><th>0 to 10 m/s</th></tr>
+    <tbody id="reachrows"></tbody></table>
+    <p class="note"><span class="badge meas">measured</span> The bench error is that motor's held-out fit error, so it says how much to trust the motor model the answer rests on. The speeds themselves are simulated. Sorted by fit error, so the answer leans on the motors this repository can vouch for first.</p>
+  </div>
+</div>
+
 <h2>Measured side: held-out propeller validation</h2>
 <p class="note"><span class="badge meas">measured</span> Fit on every propeller but one, score on the one left out. 51 of 76 candidate motors had enough usable bench rows. Median error 10.8%, best 0.6%, worst 184.9%.</p>
 <table><tr><th>motor</th><th>kv label</th><th>R mOhm</th><th>fitted Kv</th><th>speed err</th><th>current err</th><th>rows train/test</th></tr>
@@ -182,6 +201,26 @@ function draw(trace, label) {
   ctx.fillText('simulated', L + pw, 26);
 }
 
+function updatePicker() {
+  const target = +el('tspeed').value, gear = +el('tgear').value;
+  el('tspeedv').textContent = target;
+  el('tgearv').textContent = gear.toFixed(1);
+  const p = { v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value };
+  const hits = [];
+  MOTORS.forEach((m) => {
+    const r = simulate(m, p);
+    if (r.top >= target) hits.push({ m: m, r: r });
+  });
+  hits.sort((a, b) => a.m.e - b.m.e);
+  el('nreach').textContent = hits.length + ' of ' + MOTORS.length;
+  const rows = hits.slice(0, 8).map((h) => '<tr><td>' + h.m.m + '</td><td>' + h.m.kv + '</td><td>' +
+    h.m.kvfit + '</td><td>' + h.m.e.toFixed(1) + '% speed, ' + h.m.ec.toFixed(2) + ' A</td><td>' +
+    h.r.top.toFixed(1) + ' km/h</td><td>' + (h.r.t10 === null ? 'not reached' : h.r.t10.toFixed(2) + ' s') +
+    '</td></tr>');
+  el('reachrows').innerHTML = rows.length ? rows.join('') :
+    '<tr><td colspan="6">no fitted motor reaches ' + target + ' km/h with this car</td></tr>';
+}
+
 function update() {
   const m = MOTORS[+sel.value];
   const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value };
@@ -196,6 +235,8 @@ function update() {
   draw(r.trace, m.m);
 }
 ['motor','v','g','w','m','i'].forEach(id => { el(id).addEventListener('input', update); });
+['tspeed','tgear','v','w','m','i'].forEach(id => { el(id).addEventListener('input', updatePicker); });
 update();
+updatePicker();
 </script>
 </body></html>
