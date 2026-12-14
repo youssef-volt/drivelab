@@ -551,6 +551,31 @@ def test_foldback_without_thermal_changes_nothing():
     assert abs(a["simulated_top_speed_mps"] - b["simulated_top_speed_mps"]) < 1e-12
 
 
+def test_the_duty_uses_the_hot_rating_not_the_cold_one():
+    # the winding that reaches the limit has the resistance at that temperature, so the duty that
+    # holds is the one against the hot continuous current; the cold one is an upper bound
+    rows = [{"motor": "m", "kv_label": "1600", "R_mohm": 160.0, "err_speed_pct": 1.0}]
+    tbl = thermal.table(rows, peak_a=30.0)
+    row = tbl[0]
+    cold, hot = row["i_cont_cold_a"], row["i_cont_hot_a"]
+    assert hot < cold, (hot, cold)
+    assert abs(row["duty_at_peak"] - thermal.duty_cycle(30.0, hot)) < 1e-12
+    assert abs(row["duty_at_peak_cold"] - thermal.duty_cycle(30.0, cold)) < 1e-12
+    assert row["duty_at_peak"] < row["duty_at_peak_cold"], row
+    md = thermal.to_markdown(tbl, 2.0, 25.0, 120.0, peak_a=30.0)
+    assert "hot R" in md and "cold R" in md, md
+
+
+def test_the_thermal_transcript_has_no_stray_percent():
+    # the CLI printed "0.4%%" for a long time because of a format-string escape
+    import subprocess, sys, os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "thermal", "--peak", "30"],
+                         cwd=root, capture_output=True, text=True).stdout
+    assert "%%" not in out, [l for l in out.splitlines() if "%%" in l]
+    assert "Copper gains 0.4% per degree" in out
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

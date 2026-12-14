@@ -84,21 +84,26 @@ def table(rows, rth_k_per_w=DEFAULT_RTH_K_PER_W, t_amb_c=DEFAULT_T_AMB_C,
             "i_cont_cold_a": cold, "i_cont_hot_a": hot,
         }
         if peak_a:
-            row["duty_at_peak"] = duty_cycle(peak_a, cold)
+            # the duty that holds is the one against the hot rating: the winding that reaches the
+            # limit is at the resistance the hot column was computed from, so the cold duty is an
+            # upper bound and not the answer
+            row["duty_at_peak"] = duty_cycle(peak_a, hot)
+            row["duty_at_peak_cold"] = duty_cycle(peak_a, cold)
         out.append(row)
     return out
 
 
 def to_markdown(rows, rth_k_per_w, t_amb_c, t_max_c, peak_a=None):
     head = ("| motor | R (mOhm) | fit error | continuous, cold R | continuous, hot R |"
-            + (" duty at %g A |" % peak_a if peak_a else ""))
-    sep = "| --- | --- | --- | --- | --- |" + (" --- |" if peak_a else "")
+            + (" duty at %g A, hot R | duty at %g A, cold R |" % (peak_a, peak_a) if peak_a else ""))
+    sep = "| --- | --- | --- | --- | --- |" + (" --- | --- |" if peak_a else "")
     lines = ["Winding %d to %d C, thermal resistance %.1f K/W (assumed), resistance measured."
              % (t_amb_c, t_max_c, rth_k_per_w), "", head, sep]
     for r in rows:
         line = "| %s | %.1f | %.1f%% | %.1f A | %.1f A |" % (
             r["motor"], r["R_mohm"], r["fit_err_pct"], r["i_cont_cold_a"], r["i_cont_hot_a"])
         if peak_a:
-            line += " %.0f%% |" % (100.0 * r["duty_at_peak"])
+            line += " %.0f%% | %.0f%% |" % (100.0 * r["duty_at_peak"],
+                                            100.0 * r["duty_at_peak_cold"])
         lines.append(line)
     return "\n".join(lines)

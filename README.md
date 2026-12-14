@@ -296,23 +296,34 @@ python3 -m drivelab thermal --peak 30
 ```
 Winding 25 to 120 C, thermal resistance 2.0 K/W (assumed), resistance measured.
 
-| motor | R (mOhm) | fit error | continuous, cold R | continuous, hot R | duty at 30 A |
-| --- | --- | --- | --- | --- | --- |
-| T-Motor IT'S 2306.5 | 160.3 | 0.6% | 17.2 A | 14.7 A | 33% |
-| T-Motor IT'S 2208 | 147.9 | 0.7% | 17.9 A | 15.3 A | 36% |
-| VCI HOBBY 2207 LT - (Fire) | 172.4 | 0.9% | 16.6 A | 14.2 A | 31% |
-| VCI HOBBY Yuki Savage 2207 | 133.9 | 1.1% | 18.8 A | 16.1 A | 39% |
-| T-Motor F1203 | 512.2 | 1.6% | 9.6 A | 8.2 A | 10% |
-| CNHL SpeedyPizza AxisFlying Diavola 2207 | 54.8 | 1.6% | 29.4 A | 25.1 A | 96% |
+| motor | R (mOhm) | fit error | continuous, cold R | continuous, hot R | duty at 30 A, hot R | duty at 30 A, cold R |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-Motor IT'S 2306.5 | 160.3 | 0.6% | 17.2 A | 14.7 A | 24% | 33% |
+| T-Motor IT'S 2208 | 147.9 | 0.7% | 17.9 A | 15.3 A | 26% | 36% |
+| VCI HOBBY 2207 LT - (Fire) | 172.4 | 0.9% | 16.6 A | 14.2 A | 22% | 31% |
+| VCI HOBBY Yuki Savage 2207 | 133.9 | 1.1% | 18.8 A | 16.1 A | 29% | 39% |
+| T-Motor F1203 | 512.2 | 1.6% | 9.6 A | 8.2 A | 8% | 10% |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | 54.8 | 1.6% | 29.4 A | 25.1 A | 70% | 96% |
+| VCI HOBBY Spark 2208 | 150.6 | 1.8% | 17.8 A | 15.2 A | 26% | 35% |
+| VCI HOBBY VCI Spark 2207 Pro | 43.6 | 2.2% | 33.0 A | 28.2 A | 88% | 100% |
+
+Thermal time constant 16.0 s (2.0 K/W into 8.0 J/K), so a short burst heats much less than the steady state above.
+Resistance is measured; the thermal path is assumed. Copper gains 0.4% per degree, so the hot column is the self-consistent one.
 ```
 
 The resistance column is measured, on a propeller, at the temperatures the bench ran at. The
 thermal resistance and capacitance are **assumed**: 2 K/W and 8 J/K, which is a small outrunner
 bolted to a plate, not something this repository measured. Change them with `--rth` and `--cth`
 and the table moves. The hot column is the self-consistent one, since copper gains about 0.4% per
-degree and the winding that reaches the limit has the resistance it has at that temperature. The
-duty column is the average-heating rule: a peak twice the continuous current is allowed for a
-quarter of the time.
+degree and the winding that reaches the limit has the resistance it has at that temperature.
+
+There are two duty columns because this is easy to get wrong, and the first version of this table got
+it wrong. The duty rule is average heating: the fraction of the time a peak may be applied is
+`(I_cont / I_peak)^2`. Which continuous current goes in it matters. Against the cold rating the best
+motor may run 30 A for 33% of the time; against the hot rating, which is the winding it actually has
+when it is that hot, 24%. The cold column is the number you get if you forget the resistance rise, and
+it is optimistic by nine points on this motor. On the CNHL SpeedyPizza the difference is the whole
+answer: 96% of the time against the cold rating, 70% against the hot one.
 
 <p align="center">
   <img src="results/thermal_derating.png" alt="left: continuous current against the assumed thermal resistance for the three best-fitting motors; right: the duty cycle falling with the square of the peak current" width="880">
@@ -448,7 +459,7 @@ python3 -m drivelab audit --fit results/fit_results.json
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 40 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 42 of them
 python3 tests/test_drivelab.py
 ```
 

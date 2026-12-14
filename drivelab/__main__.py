@@ -206,7 +206,7 @@ def cmd_thermal(args):
     print("")
     print("Thermal time constant %.1f s (%.1f K/W into %.1f J/K), so a short burst heats "
           "much less than the steady state above." % (tau, args.rth, args.cth))
-    print("Resistance is measured; the thermal path is assumed. Copper gains 0.4%% per degree, "
+    print("Resistance is measured; the thermal path is assumed. Copper gains 0.4% per degree, "
           "so the hot column is the self-consistent one.")
     if args.json:
         print(json.dumps(table, indent=1))
