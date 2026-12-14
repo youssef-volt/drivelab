@@ -186,6 +186,44 @@ in this dataset it is worth quoting to about ten, and the launch time moves with
 honest resolution of the simulated side, and it is a consequence of the fit rather than of the
 vehicle model: the same car model given a well-determined motor reproduces to 4%.
 
+## Which of the 51 groups are usable
+
+The report above shows the best twelve and the worst five. That answers "how good is the best
+motor", not "which motor do I build the car on". `python3 -m drivelab audit` answers the second one:
+it puts the three pieces of evidence that already exist per group side by side and counts how many
+clear every bar.
+
+| bar | groups passing | median held-out error, passing | failing | separates? |
+| --- | --- | --- | --- | --- |
+| plane residual under 2% of bus voltage | 4 of 51 | 0.8% | 13.2% | yes |
+| one battery voltage (pooled within 5%) | 21 of 51 | 3.5% | 19.7% | yes |
+| `Ke` standard error under 10% | 27 of 51 | 8.5% | 15.6% | yes |
+| `R` standard error under 25% | 18 of 51 | 6.4% | 12.1% | yes |
+| held-out propeller within 10% | 25 of 51 | - | - | the outcome, not a predictor |
+
+**3 of the 51 groups clear all five.** Those three are T-Motor IT'S 2306.5, T-Motor IT'S 2208 and VCI
+HOBBY Yuki Savage 2207, and they are the same three the held-out score ranks best. The audit reaches
+that without looking at the score for four of its five bars, so the agreement is a check rather than
+a restatement.
+
+The residual bar is the strictest, so the same funnel is printed at three of them: 1% of bus gives 2
+usable groups, 2% gives 3, 5% gives 5. Loosening it tenfold does not rescue the dataset, because the
+other bars are already doing most of the cutting. What limits this repo is not the plane fit, it is
+that for most groups the fit's own standard errors are large: the median group pins `Ke` to 9% and
+`R` to 33%, so its car number is worth about a tenth of a km/h digit, as the sensitivity table above
+says from the other direction.
+
+<p align="center">
+  <img src="results/audit.png" alt="left: how many of the 51 fitted groups survive each requirement; right: the residual of the measured rows against the held-out error" width="900">
+</p>
+
+The right panel is the reason the first bar is worth having: groups whose measured rows scatter off
+the fitted plane are the groups whose held-out prediction misses, and the relationship holds over two
+decades of error. The four bars are stated policy, not measurements, which is why the command prints
+the pass and fail medians next to each one: a bar that stopped separating the two would show up there
+instead of being quietly trusted.
+
+
 ## The thermal limit
 
 The fit gives a winding resistance, and the resistance is what heats the winding, so one number
@@ -301,10 +339,13 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
 
+# 3d. which fitted groups are usable, and which bars say so
+python3 -m drivelab audit --fit results/fit_results.json
+
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 23 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 29 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -344,10 +385,11 @@ Code licence: not chosen yet. Until one is added, the code is not licensed for r
 drivelab/data.py            dataset loading and cell coercion
 drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
 drivelab/thermal.py         continuous current and duty cycle from the measured resistance
-drivelab/sensitivity.py  the fit's standard errors pushed through the vehicle simulation
+drivelab/sensitivity.py     the fit's standard errors pushed through the vehicle simulation
+drivelab/audit.py           which fitted groups are usable, and which bars say so
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim
+drivelab/__main__.py        CLI: fit, sim, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/build_demo.py         generates the static demo page from the result files

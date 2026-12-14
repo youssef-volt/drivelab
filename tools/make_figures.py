@@ -29,7 +29,7 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from drivelab import thermal, vehicle
+from drivelab import audit, thermal, vehicle
 
 INK = "#0d1117"
 SLATE = "#57606a"
@@ -388,9 +388,60 @@ def fig_thermal():
     print("wrote", out)
 
 
+def fig_audit():
+    """How many fitted groups are usable, and what the residual says about the rest."""
+    with open(os.path.join(ROOT, "results", "fit_results.json")) as fh:
+        rows = json.load(fh)["rows"]
+    fun = audit.funnel(rows)
+    groups = audit.table(rows)
+
+    fig, ax = plt.subplots(1, 2, figsize=(11.2, 4.2))
+
+    labels = [s["label"] for s in fun["steps"]]
+    counts = [s["n"] for s in fun["steps"]]
+    ys = list(range(len(labels)))[::-1]
+    # a bar is highlighted only when it actually removed groups
+    colours = [TEAL] + [ACCENT if counts[i] < counts[i - 1] else TEAL
+                        for i in range(1, len(counts))]
+    ax[0].barh(ys, counts, color=colours, height=0.62)
+    for y, c in zip(ys, counts):
+        ax[0].text(c + 0.8, y, str(c), va="center", fontsize=9.5, color=SLATE)
+    ax[0].set_yticks(ys)
+    ax[0].set_yticklabels(labels, fontsize=9)
+    ax[0].set_xlim(0, counts[0] * 1.12)
+    ax[0].set_xlabel("motor groups surviving")
+    ax[0].set_title("%d of %d groups clear every bar" % (fun["usable"], counts[0]))
+    ax[0].grid(True, axis="x", color=GRID, lw=0.8)
+
+    xs = [100 * g["resid_rel"] for g in groups if g["resid_rel"] is not None]
+    es = [g["err_speed_pct"] for g in groups if g["resid_rel"] is not None]
+    ok = [g["passes"] for g in groups if g["resid_rel"] is not None]
+    ax[1].scatter([x for x, k in zip(xs, ok) if not k], [e for e, k in zip(es, ok) if not k],
+                  s=22, color=SLATE, alpha=0.55, lw=0, label="fails a bar")
+    ax[1].scatter([x for x, k in zip(xs, ok) if k], [e for e, k in zip(es, ok) if k],
+                  s=46, color=TEAL, lw=0, label="usable")
+    ax[1].axvline(100 * audit.BARS[0][1], color=ACCENT, lw=1.3, ls="--")
+    ax[1].text(100 * audit.BARS[0][1] * 1.06, ax[1].get_ylim()[1] * 0.55,
+               "bar: %.0f%% of bus" % (100 * audit.BARS[0][1]), fontsize=9, color=ACCENT)
+    ax[1].set_xscale("log")
+    ax[1].set_yscale("log")
+    ax[1].set_xlabel("residual of the measured rows (% of bus voltage, RMS)")
+    ax[1].set_ylabel("held-out speed error (%)")
+    ax[1].set_title("Residual predicts the error, and it is large for most groups")
+    ax[1].grid(True, which="both", color=GRID, lw=0.6)
+    ax[1].legend(fontsize=8.5, frameon=False, loc="lower right")
+
+    fig.tight_layout()
+    out = os.path.join(ROOT, "results", "audit.png")
+    fig.savefig(out, dpi=140, bbox_inches="tight")
+    plt.close(fig)
+    print("wrote", out)
+
+
 if __name__ == "__main__":
     fig_validation()
     fig_landscape()
     fig_gear_map()
     fig_gear_gif()
     fig_thermal()
+    fig_audit()

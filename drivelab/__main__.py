@@ -3,7 +3,7 @@ import argparse, json, os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from . import data, fit, report, sensitivity, thermal, vehicle
+from . import audit, data, fit, report, sensitivity, thermal, vehicle
 
 
 def cmd_fit(args):
@@ -66,6 +66,18 @@ def cmd_sensitivity(args):
         return rep
     print(sensitivity.to_markdown(rep))
     return rep
+
+
+def cmd_audit(args):
+    """Per-motor table of the numbers that decide whether a fitted motor is usable."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if args.json:
+        print(json.dumps({"groups": audit.table(rows), "funnel": audit.funnel(rows),
+                          "evidence": audit.evidence(rows)}, indent=1))
+        return None
+    print(audit.to_markdown(rows))
+    return None
 
 
 def cmd_sim(args):
@@ -174,6 +186,10 @@ def main():
     sn.add_argument("--json", action="store_true")
     sn.set_defaults(func=cmd_sensitivity)
 
+    a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
+    a.add_argument("--fit", default="results/fit_results.json")
+    a.add_argument("--json", action="store_true")
+    a.set_defaults(func=cmd_audit)
     f = sub.add_parser("fit", help="fit motor models to measured bench data")
     f.add_argument("--data", required=True, help="path to FPV-DB motors.json")
     f.add_argument("--out", default="results")

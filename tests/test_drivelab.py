@@ -1,7 +1,7 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import fit, report, sensitivity, thermal, vehicle
+from drivelab import audit, fit, report, sensitivity, thermal, vehicle
 
 
 def synthetic_rows(R=0.08, Ke=0.006, n=40):
@@ -312,6 +312,59 @@ def test_the_sensitivity_envelope_contains_the_fitted_point():
     assert len(rep["rows"]) == 25, len(rep["rows"])
     md = sensitivity.to_markdown(rep)
     assert "top speed" in md and "spread" in md
+
+
+def audit_row(motor="m", resid_mv=10.0, v_max=24.0, v_min=23.5, ke_se=0.01, r_se=0.02,
+              err=1.0):
+    """A fit_results-shaped row, so the audit can be exercised without the dataset."""
+    return {"motor": motor, "resid_rms_mv": resid_mv, "v_max": v_max, "v_min": v_min,
+            "Ke_rel_se": ke_se, "R_rel_se": r_se, "err_speed_pct": err}
+
+
+def test_a_clean_group_passes_every_bar():
+    g = audit.group(audit_row())
+    assert g["passes"], g
+    assert g["fails"] == [] and g["unmeasured"] == []
+
+
+def test_a_scattered_group_names_the_bar_it_fails():
+    g = audit.group(audit_row(resid_mv=900.0))
+    assert not g["passes"]
+    assert "plane residual" in g["fails"], g["fails"]
+
+
+def test_the_residual_bar_is_relative_to_the_bus_voltage():
+    """The same leftover is fine on a 32 V pack and a model error on a 4.2 V one."""
+    high = audit.group(audit_row(resid_mv=120.0, v_max=32.0, v_min=31.0))
+    low = audit.group(audit_row(resid_mv=120.0, v_max=4.2, v_min=4.1))
+    assert high["passes"], high
+    assert "plane residual" in low["fails"], low["fails"]
+
+
+def test_a_missing_number_is_reported_not_assumed():
+    g = audit.group(audit_row(resid_mv=None))
+    assert not g["passes"]
+    assert "plane residual" in g["unmeasured"], g["unmeasured"]
+
+
+def test_the_funnel_only_loses_groups_and_matches_the_table():
+    rows = [audit_row("clean"), audit_row("scattered", resid_mv=900.0),
+            audit_row("unpinned", r_se=0.9)]
+    fun = audit.funnel(rows)
+    counts = [s["n"] for s in fun["steps"]]
+    assert counts == sorted(counts, reverse=True), counts
+    assert fun["usable"] == sum(1 for g in audit.table(rows) if g["passes"]) == 1
+    assert fun["usable_motors"] == ["clean"], fun["usable_motors"]
+    assert audit.funnel(rows, resid_bar=0.5)["usable"] == 2
+
+
+def test_a_bar_that_does_not_separate_is_reported_as_such():
+    rows = [audit_row("a", ke_se=0.01, err=1.0), audit_row("b", ke_se=0.5, err=1.0),
+            audit_row("c", ke_se=0.01, err=20.0), audit_row("d", ke_se=0.5, err=20.0)]
+    ev = {e["key"]: e for e in audit.evidence(rows)}
+    assert not ev["Ke_rel_se"]["separates"], ev["Ke_rel_se"]
+    md = audit.to_markdown(rows)
+    assert "plane residual" in md and "Worst first" in md
 
 
 if __name__ == "__main__":
