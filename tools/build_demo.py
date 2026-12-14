@@ -3,15 +3,28 @@
 The vehicle simulation here is a JavaScript port of drivelab/vehicle.py so the page can run
 offline with no server. The motor constants are the fitted ones from results/fit_results.json.
 """
-import json, os, html
+import json, os, html, sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from drivelab import audit as audit_mod
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 fit = json.load(open(os.path.join(root, "results/fit_results.json")))
 rows, summ, audit = fit["rows"], fit["summary"], fit["audit"]
 
-motors = [{"m": r["motor"], "kv": r["kv_label"], "R": r["R_mohm"] / 1000.0, "Ke": r["Ke"],
-           "kvfit": round(r["kv_fit"]), "e": round(r["err_speed_pct"], 2),
-           "ec": round(r["err_current_abs_a"], 2), "n": r["n_train"] + r["n_test"]} for r in rows]
+#: short names for the audit's bars, so the page can say which one a motor fails
+SHORT = {"plane residual": "residual", "one battery voltage": "voltage",
+         "Ke pinned to 10%": "Ke", "R pinned to 25%": "R",
+         "held-out prop agrees": "holdout"}
+
+motors = []
+for r in rows:
+    g = audit_mod.group(r)
+    motors.append({"m": r["motor"], "kv": r["kv_label"], "R": r["R_mohm"] / 1000.0, "Ke": r["Ke"],
+                   "kvfit": round(r["kv_fit"]), "e": round(r["err_speed_pct"], 2),
+                   "ec": round(r["err_current_abs_a"], 2), "n": r["n_train"] + r["n_test"],
+                   "bad": [SHORT.get(x, x) for x in g["fails"] + g["unmeasured"]]})
+n_usable = sum(1 for m in motors if not m["bad"])
 
 table_rows = "\n".join(
     f"<tr><td>{html.escape(r['motor'])}</td><td>{r['kv_label']}</td><td>{r['R_mohm']:.1f}</td>"
@@ -44,6 +57,7 @@ doc = f"""<!doctype html>
  th, td {{ text-align:left; padding:6px 8px; border-bottom:1px solid #232a33; font-size:14px; }}
  th {{ color:#9aa7b4; font-weight:600; }}
  .badge {{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; }}
+ .warn {{ color:#f59f00; }}
  .meas {{ background:#12331f; color:#7ee2a8; }}
  .sim {{ background:#33260f; color:#e8c07d; }}
  .note {{ color:#9aa7b4; font-size:13px; }}
@@ -65,6 +79,7 @@ doc = f"""<!doctype html>
     <label for="motor">motor (fitted from bench data)</label>
     <select id="motor"></select>
     <div class="row"><span>bench fit error</span><span id="fiterr">—</span></div>
+    <div class="row"><span>usable for a car number</span><span id="usable">—</span></div>
     <label for="v">battery (V)</label><input id="v" type="range" min="3.7" max="25" step="0.1" value="11.1"><div class="row"><span>3.7</span><span id="vv">11.1</span></div>
     <label for="g">gear ratio (motor : wheel)</label><input id="g" type="range" min="1" max="20" step="0.1" value="6"><div class="row"><span>1</span><span id="gv">6.0</span></div>
     <label for="w">wheel radius (m)</label><input id="w" type="range" min="0.015" max="0.08" step="0.001" value="0.035"><div class="row"><span>15 mm</span><span id="wv">35 mm</span></div>
@@ -95,9 +110,10 @@ doc = f"""<!doctype html>
   </div>
   <div>
     <div class="row" style="margin-bottom:8px"><span>fitted motors that reach it</span><span id="nreach">—</span></div>
-    <table><tr><th>motor</th><th>kv label</th><th>fitted Kv</th><th>bench error</th><th>top speed</th><th>0 to 10 m/s</th></tr>
+    <table><tr><th>motor</th><th>kv label</th><th>fitted Kv</th><th>bench error</th><th>usable</th><th>top speed</th><th>0 to 10 m/s</th></tr>
     <tbody id="reachrows"></tbody></table>
-    <p class="note"><span class="badge meas">measured</span> The bench error is that motor's held-out fit error, so it says how much to trust the motor model the answer rests on. The speeds themselves are simulated. Sorted by fit error, so the answer leans on the motors this repository can vouch for first.</p>
+    <p class="note"><span class="badge meas">measured</span> The bench error is that motor's held-out fit error, so it says how much to trust the motor model the answer rests on. The speeds themselves are simulated. Sorted by fit error, so the answer leans on the motors this repository can vouch for first. The usable
+column is the audit's verdict, and {n_usable} of the {len(motors)} fitted motors clear every bar; the rest are fitted but their own standard errors or their pooled voltages say not to quote a car number from them.</p>
   </div>
 </div>
 
@@ -223,11 +239,12 @@ function updatePicker() {{
   hits.sort((a, b) => a.m.e - b.m.e);
   el('nreach').textContent = hits.length + ' of ' + MOTORS.length;
   const rows = hits.slice(0, 8).map((h) => '<tr><td>' + h.m.m + '</td><td>' + h.m.kv + '</td><td>' +
-    h.m.kvfit + '</td><td>' + h.m.e.toFixed(1) + '% speed, ' + h.m.ec.toFixed(2) + ' A</td><td>' +
+    h.m.kvfit + '</td><td>' + h.m.e.toFixed(1) + '% speed, ' + h.m.ec.toFixed(2) + ' A</td><td' +
+    (h.m.bad.length ? ' class="warn">fails ' + h.m.bad.join(', ') : '>yes') + '</td><td>' +
     h.r.top.toFixed(1) + ' km/h</td><td>' + (h.r.t10 === null ? 'not reached' : h.r.t10.toFixed(2) + ' s') +
     '</td></tr>');
   el('reachrows').innerHTML = rows.length ? rows.join('') :
-    '<tr><td colspan="6">no fitted motor reaches ' + target + ' km/h with this car</td></tr>';
+    '<tr><td colspan="7">no fitted motor reaches ' + target + ' km/h with this car</td></tr>';
 }}
 
 function update() {{
@@ -237,6 +254,9 @@ function update() {{
   el('wv').textContent = Math.round(p.wheel*1000) + ' mm'; el('mv').textContent = p.mass.toFixed(1);
   el('iv').textContent = p.current;
   el('fiterr').textContent = m.e.toFixed(1) + '% speed, ' + m.ec.toFixed(2) + ' A';
+  const usable = el('usable');
+  usable.textContent = m.bad.length ? 'no, fails ' + m.bad.join(', ') : 'yes, all five bars';
+  usable.className = m.bad.length ? 'warn' : '';
   const r = simulate(m, p);
   el('top').textContent = r.top.toFixed(1) + ' km/h';
   el('t10').textContent = r.t10 === null ? 'not reached' : r.t10.toFixed(2) + ' s';

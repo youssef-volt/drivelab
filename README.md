@@ -38,6 +38,8 @@ drivelab does two things and refuses to blur them.
 
 It also answers the question the other way round. Set a target top speed and a gear ratio and it runs the simulation over all 51 fitted motors, lists the ones that reach it, and prints each one's held-out bench error next to the answer: a motor that reaches 40 km/h but whose model is off by 20% is a worse answer than one that reaches it with a 1% model, and the table says which is which.
 
+That table also carries the audit's verdict, because a small held-out error is not the whole story: the best-fitting motor in it fails the `Ke` bar, so its car number rests on a parameter the fit pins to worse than 10%, and the column says so in place of a tick. The motor picker shows the same verdict for whichever motor is selected, so the page never quotes a car number without saying whether the model behind it survived the audit.
+
 The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, so the picture cannot drift away from the page it links to.
 
 <p align="center">
