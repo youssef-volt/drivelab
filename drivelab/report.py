@@ -8,6 +8,7 @@ from . import data, fit
 
 def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=10.0):
     doc = data.load_motors(path)
+    pooled_inside, pooled_outside = [], []
     rows_out = []
     skipped = {"too_few_rows": 0, "too_few_props": 0, "too_few_test_rows": 0,
                "non_physical": 0, "no_identifiable_fit": 0}
@@ -60,6 +61,9 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             w_hat, i_hat = fit.predict(best["model"], r)
             holdout["rpm"].append([round(r["rpm"], 1), round(w_hat * 60.0 / (2 * math.pi), 1)])
             holdout["i"].append([round(r["current_a"], 2), round(i_hat, 2)])
+        sp = fit.score_split(best["model"], train, test)
+        pooled_inside.extend(sp["inside_errors"])
+        pooled_outside.extend(sp["outside_errors"])
         rows_out.append({
             "motor": f"{motor.get('brand','')} {motor.get('model','')}".strip(),
             "slug": motor.get("slug"),
@@ -76,16 +80,30 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             "kv_label_mismatch": bool(kv_label and abs(best["model"]["kv_fit_rpm_per_v"] / float(kv_label) - 1) > 0.4),
             "n_train": len(train),
             "n_test": len(test),
+            "err_inside_pct": sp["err_inside_pct"],
+            "err_outside_pct": sp["err_outside_pct"],
+            "n_inside": sp["n_inside"],
+            "n_outside": sp["n_outside"],
             "with_offset": best["with_offset"],
             "holdout": holdout,
         })
     rows_out.sort(key=lambda r: r["err_speed_pct"])
     return rows_out, {"considered": considered, "scored": len(rows_out),
-                      "skipped": skipped, "excluded": excluded}
+                      "skipped": skipped, "excluded": excluded,
+                      "pooled_err_inside_pct": (statistics.median(pooled_inside)
+                                                if pooled_inside else None),
+                      "pooled_err_outside_pct": (statistics.median(pooled_outside)
+                                                 if pooled_outside else None),
+                      "n_inside_rows": len(pooled_inside),
+                      "n_outside_rows": len(pooled_outside)}
 
 
-def summary(rows):
+def summary(rows, audit=None):
     e = [r["err_speed_pct"] for r in rows]
+    inside = [r["err_inside_pct"] for r in rows if r.get("err_inside_pct") is not None]
+    outside = [r["err_outside_pct"] for r in rows if r.get("err_outside_pct") is not None]
+    n_in = sum(r.get("n_inside") or 0 for r in rows)
+    n_out = sum(r.get("n_outside") or 0 for r in rows)
     ei = [r["err_current_abs_a"] for r in rows if r["err_current_abs_a"] is not None]
     ratios = [r["kv_fit"] / r["kv_label"] for r in rows if r["kv_label"]]
     e_sorted = sorted(e)
@@ -97,6 +115,13 @@ def summary(rows):
         "worst_err_speed_pct": e_sorted[-1] if e else None,
         "median_err_current_abs_a": statistics.median(ei) if ei else None,
         "median_kv_fit_over_label": statistics.median(ratios) if ratios else None,
+        "median_err_inside_pct": statistics.median(inside) if inside else None,
+        "median_err_outside_pct": statistics.median(outside) if outside else None,
+        "groups_with_extrapolation": len(outside),
+        "heldout_rows_inside": n_in,
+        "heldout_rows_outside": n_out,
+        "pooled_err_inside_pct": audit.get("pooled_err_inside_pct") if audit else None,
+        "pooled_err_outside_pct": audit.get("pooled_err_outside_pct") if audit else None,
     }
 
 
@@ -132,6 +157,15 @@ def markdown(rows, summ, dataset_note, audit=None):
             for e in audit["excluded"][:10]:
                 lines.append("| {motor} | {reason} | {err_speed_pct:.1f}% |".format(**e))
             lines.append("")
+    if summ.get("median_err_inside_pct") is not None and summ.get("heldout_rows_inside"):
+        lines.append(
+            "Held-out rows split by whether they sit inside the range the model was fitted on "
+            "(current and speed both): %d rows inside, pooled median speed error %.1f%%; %d rows "
+            "outside, pooled median %.1f%%. A held-out propeller is not automatically an "
+            "extrapolation, and the median of the per-group medians is %.1f%% and %.1f%%.\n" % (
+                summ["heldout_rows_inside"], summ["pooled_err_inside_pct"],
+                summ["heldout_rows_outside"], summ["pooled_err_outside_pct"],
+                summ["median_err_inside_pct"], summ["median_err_outside_pct"]))
     lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |")
     lines.append("|---|---|---|---|---|---|---|---|")
     seen = set()

@@ -17,6 +17,8 @@ Groups considered: 76. Scored: 51. Skipped for too few usable rows: 135, too few
 
 Labelled Kv disagrees with the bench fit by more than 40% in 7 of 51 groups (median fitted/labelled ratio 0.92). Those fits are kept: the label is marketing copy, the bench row is the measurement.
 
+Held-out rows split by whether they sit inside the range the model was fitted on (current and speed both): 628 rows inside, pooled median speed error 9.5%; 126 rows outside, pooled median 15.3%. A held-out propeller is not automatically an extrapolation, and the median of the per-group medians is 10.4% and 12.6%.
+
 | motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |
 |---|---|---|---|---|---|---|---|
 | T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | 0.6% | 0.48 A | 30/10 |

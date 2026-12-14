@@ -131,3 +131,33 @@ def test_a_worse_thermal_path_overheats_sooner():
     good = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 1.0})
     bad = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 4.0})
     assert bad["overheat_at_s"] < good["overheat_at_s"], (good["overheat_at_s"], bad["overheat_at_s"])
+
+
+def test_range_split_tells_interpolation_from_extrapolation():
+    train = [{"prop": "a", "kv": 1600, "throttle": 50, "voltage_v": 12.0, "current_a": 2.0,
+              "rpm": 6000.0, "thrust_g": None},
+             {"prop": "b", "kv": 1600, "throttle": 50, "voltage_v": 12.0, "current_a": 4.0,
+              "rpm": 4000.0, "thrust_g": None}]
+    inside = {"prop": "c", "kv": 1600, "throttle": 50, "voltage_v": 12.0, "current_a": 3.0,
+              "rpm": 5000.0, "thrust_g": None}
+    outside = {"prop": "c", "kv": 1600, "throttle": 50, "voltage_v": 12.0, "current_a": 9.0,
+               "rpm": 5000.0, "thrust_g": None}
+    assert fit.in_training_range(train, inside) is True
+    assert fit.in_training_range(train, outside) is False
+
+
+def test_extrapolated_rows_score_worse_than_rows_inside_the_range():
+    rows = synthetic_rows()
+    train = [r for r in rows if r["prop"] != "p0"]
+    test = [r for r in rows if r["prop"] == "p0"]
+    model = fit.fit_model(train)
+    sp = fit.score_split(model, train, test)
+    assert sp["n_inside"] + sp["n_outside"] == len(test), sp
+    assert sp["err_inside_pct"] is not None and sp["err_inside_pct"] < 5.0, sp
+    # a row pushed well outside the fitted current and speed range must be worse
+    far = dict(test[0])
+    far["current_a"] = max(r["current_a"] for r in train) * 3.0
+    far["rpm"] = max(r["rpm"] for r in train) * 2.0
+    sp2 = fit.score_split(model, train, [far])
+    assert sp2["n_outside"] == 1 and sp2["n_inside"] == 0, sp2
+    assert sp2["err_outside_pct"] > sp["err_inside_pct"], (sp2, sp)

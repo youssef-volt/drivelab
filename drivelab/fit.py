@@ -92,6 +92,37 @@ def score(model, rows, min_current_a=0.3, pct_current_floor_a=1.0):
     }
 
 
+def in_training_range(train, row):
+    """Is this test row inside the current and speed range the model was fitted on?
+
+    A held-out propeller can still be interpolation (its rows sit inside the fitted range) or
+    extrapolation (outside it). The two are different questions and the report separates them.
+    """
+    ti = [r["current_a"] for r in train]
+    tw = [r["rpm"] for r in train]
+    return (min(ti) <= row["current_a"] <= max(ti)) and (min(tw) <= row["rpm"] <= max(tw))
+
+
+def score_split(model, train, test):
+    """Held-out speed error, separated into rows inside the fitted range and rows outside it."""
+    inside, outside = [], []
+    for r in test:
+        w = r["rpm"] * 2 * math.pi / 60.0
+        if w <= 0:
+            continue
+        w_hat, _ = predict(model, r)
+        err = abs(w_hat - w) / w * 100.0
+        (inside if in_training_range(train, r) else outside).append(err)
+    return {
+        "err_inside_pct": float(np.median(inside)) if inside else None,
+        "err_outside_pct": float(np.median(outside)) if outside else None,
+        "n_inside": len(inside),
+        "n_outside": len(outside),
+        "inside_errors": inside,
+        "outside_errors": outside,
+    }
+
+
 def split_by_prop(rows, hold_prop):
     """Train on every prop but one, test on the held-out prop. Never splits within a prop."""
     train = [r for r in rows if r["prop"] != hold_prop]

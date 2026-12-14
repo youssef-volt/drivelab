@@ -94,6 +94,17 @@ Median held-out speed error 10.8%, 90th percentile 33.0%. The worst motor is use
   <img src="results/error_landscape.png" alt="left: Kv printed on the datasheet against Kv from the bench fit, with a 40 percent band; right: held-out speed error against held-out current error" width="880">
 </p>
 
+The held-out rows are also split by whether they are interpolation or extrapolation: a row inside
+the current and speed range the model was fitted on is a different test from a row outside it. Of
+the 754 held-out rows, 628 sit inside that range with a pooled median error of 9.5%, and 126 sit
+outside with 15.3%. So a held-out propeller is not automatically an extrapolation, and being outside
+the fitted range costs about 60% more error.
+
+That split does not explain the worst motors. BrotherHobby VY 1507 is 188% wrong on its own
+interpolation rows, not on the rows outside the range, so its problem is that its bench rows do not
+lie on the model's plane at all. Naming the cause there would need the raw bench notes, which the
+dataset does not carry. It is reported, not explained away.
+
 Two things the figures make hard to miss:
 
 - **The printed Kv is marketing copy, the bench row is the measurement.** The fitted Kv lands within 40% of the printed label for most motors, but 7 of 51 miss by more than that, and the median fitted-to-labelled ratio is 0.92. Fits are kept when they disagree with the label, because the label is not evidence.

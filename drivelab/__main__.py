@@ -8,7 +8,7 @@ from . import data, fit, report, thermal, vehicle
 
 def cmd_fit(args):
     rows, audit = report.fit_dataset(args.data)
-    summ = report.summary(rows)
+    summ = report.summary(rows, audit)
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "fit_results.json"), "w") as fh:
         json.dump({"summary": summ, "audit": audit, "rows": rows}, fh, indent=1)
