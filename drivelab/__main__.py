@@ -3,7 +3,7 @@ import argparse, json, os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from . import audit, data, fit, report, sensitivity, thermal, vehicle
+from . import audit, data, fit, gearing, report, sensitivity, thermal, vehicle
 
 
 def cmd_fit(args):
@@ -78,6 +78,29 @@ def cmd_audit(args):
         return None
     print(audit.to_markdown(rows))
     return None
+
+
+def cmd_gear(args):
+    """The gear question backwards: which ratios reach the target speed."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if args.rank >= len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    row = rows[args.rank]
+    motor = {"Ke": row["Ke"], "R_ohm": row["R_mohm"] / 1000.0}
+    car = {k: v for k, v in (("battery_v", args.battery), ("wheel_radius_m", args.wheel),
+                             ("mass_kg", args.mass), ("current_limit_a", args.current)) if v is not None}
+    reps = []
+    for target in args.target:
+        rep = gearing.reach(motor, target, **car)
+        reps.append(rep)
+        if args.json:
+            continue
+        print(gearing.to_markdown(rep, row["motor"]))
+        print("")
+    if args.json:
+        print(json.dumps(reps, indent=1))
+    return reps
 
 
 def cmd_sim(args):
@@ -197,6 +220,17 @@ def main():
                    help="keep only the dominant battery voltage in each group, the pooling "
                         "analysis says a spread of voltages is what one lumped model cannot span")
     f.set_defaults(func=cmd_fit)
+    g = sub.add_parser("gear", help="which gear ratios reach a target speed, and the fastest one")
+    g.add_argument("--fit", default="results/fit_results.json")
+    g.add_argument("--rank", type=int, default=0)
+    g.add_argument("--target", type=float, nargs="+", default=[40.0], help="target speed, km/h")
+    g.add_argument("--battery", type=float, default=None)
+    g.add_argument("--wheel", type=float, default=None)
+    g.add_argument("--mass", type=float, default=None)
+    g.add_argument("--current", type=float, default=None)
+    g.add_argument("--json", action="store_true")
+    g.set_defaults(func=cmd_gear)
+
     s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
     s.add_argument("--fit", default="results/fit_results.json")
     s.add_argument("--rank", type=int, default=0)

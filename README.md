@@ -170,6 +170,47 @@ Two things the figures make hard to miss:
 
 One fitted motor, one 1.2 kg car on 11.1 V with 35 mm wheels and a 30 A limit. Gear ratio decides the outcome: peak top speed 64 km/h at gear 2.0, 37.8 km/h and 1.34 s to 10 m/s at the demo default of 6, and above roughly gear 6 the car never reaches 10 m/s at all. These are simulation outputs, and the plot says so in its own title.
 
+### The gear question backwards
+
+The map above runs forwards: pick a ratio, read the speed. The question someone building the car asks
+is the inverse, and it does not have one answer, because top speed is not monotonic in the gear
+ratio. It rises as the motor comes up to its peak power point, peaks at about 2.0 here, and falls away
+once the ratio is high enough that the motor cannot spin the wheel fast enough to reach the target at
+all. So the ratios that reach a target form an interval, and `drivelab gear` reports the interval
+rather than a single number.
+
+```bash
+python3 -m drivelab gear --target 30 40 50
+```
+
+```
+T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 30 km/h needs a gear ratio at most 7.77.
+
+| | gear ratio | top speed there |
+| --- | --- | --- |
+| reaches the target | at most 7.77 | 30 km/h or more |
+| fastest this car goes | 2.00 | 64.2 km/h |
+
+T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 40 km/h needs a gear ratio between 0.81 and 5.62.
+
+| | gear ratio | top speed there |
+| --- | --- | --- |
+| reaches the target | 0.81 to 5.62 | 40 km/h or more |
+| fastest this car goes | 2.00 | 64.2 km/h |
+
+T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 50 km/h needs a gear ratio between 1.23 and 4.18.
+
+| | gear ratio | top speed there |
+| --- | --- | --- |
+| reaches the target | 1.23 to 4.18 | 50 km/h or more |
+| fastest this car goes | 2.00 | 64.2 km/h |
+```
+
+The interval narrows as the target rises, which is the useful part: at 30 km/h almost any ratio works,
+and by 50 km/h the car has to be geared close to its peak-power point. An end of the interval that
+lands on the edge of the search grid is reported as "at most" or "at least" instead of as a number,
+because the grid's edge is not the model's answer.
+
 ### How many digits of that are real
 
 The car numbers inherit whatever the fit does not know. The fit is linear in `(R, Ke, V0)`, so its
@@ -354,13 +395,16 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
 
-# 3d. which fitted groups are usable, and which bars say so
+# 3d. the gear question backwards: which ratios reach a target speed
+python3 -m drivelab gear --target 30 40 50
+
+# 3e. which fitted groups are usable, and which bars say so
 python3 -m drivelab audit --fit results/fit_results.json
 
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 34 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 37 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -402,9 +446,10 @@ drivelab/fit.py             least-squares motor model, prediction, scoring, prop
 drivelab/thermal.py         continuous current and duty cycle from the measured resistance
 drivelab/sensitivity.py     the fit's standard errors pushed through the vehicle simulation
 drivelab/audit.py           which fitted groups are usable, and which bars say so
+drivelab/gearing.py         which gear ratios reach a target speed, and the fastest one
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim, thermal, sensitivity, audit
+drivelab/__main__.py        CLI: fit, sim, gear, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/build_demo.py         generates the static demo page from the result files

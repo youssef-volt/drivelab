@@ -467,6 +467,40 @@ def test_the_readme_headline_numbers_match_the_committed_summary():
     assert sum(sk.values()) + audit["scored"] == 200, (sk, audit["scored"])
 
 
+def test_the_gear_interval_is_where_the_target_is_reached():
+    """A gear ratio that reaches the target is inside the interval, one that does not is outside."""
+    from drivelab import gearing
+    motor = {"Ke": 0.00584, "R_ohm": 0.160}
+    scan = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
+    rep = gearing.reach(motor, 40.0, scan=scan)
+    assert rep is not None, "the demo motor should reach 40 km/h"
+    assert rep["gear_min"] <= 2.0 <= rep["gear_max"], rep
+    assert rep["open_below"], "the 1.0 end is the edge of the scan, not of the feasible set"
+    assert gearing._top(motor, rep["gear_min"]) >= 40.0 * 0.999, rep["gear_min"]
+    assert gearing._top(motor, rep["gear_max"]) >= 40.0 * 0.999, rep["gear_max"]
+    assert gearing._top(motor, rep["gear_max"] + 0.05) < 40.0, rep["gear_max"]
+    assert rep["contiguous"], rep
+
+
+def test_a_target_the_car_cannot_reach_returns_nothing_rather_than_a_guess():
+    from drivelab import gearing
+    motor = {"Ke": 0.00584, "R_ohm": 0.160}
+    assert gearing.reach(motor, 400.0, scan=(1.0, 2.0, 3.0)) is None
+    assert "No gear ratio" in gearing.to_markdown(None, "m")
+
+
+def test_a_higher_target_narrows_the_interval():
+    from drivelab import gearing
+    motor = {"Ke": 0.00584, "R_ohm": 0.160}
+    scan = (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0)
+    easy = gearing.reach(motor, 30.0, scan=scan)
+    hard = gearing.reach(motor, 50.0, scan=scan)
+    assert easy and hard, (easy, hard)
+    assert hard["gear_min"] > easy["gear_min"] and hard["gear_max"] < easy["gear_max"], (easy, hard)
+    md = gearing.to_markdown(hard, "m")
+    assert "gear ratio between" in md and "fastest this car goes" in md
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
