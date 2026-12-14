@@ -44,6 +44,36 @@ def fit_model(rows, with_offset=False, robust=True, iterations=6, huber_k=1.5):
             "kv_fit_rpm_per_v": 60.0 / (2 * math.pi * Ke) if Ke else float("nan")}
 
 
+def conditioning(rows):
+    """How well these rows can separate R from Ke at all.
+
+    The two regressors are the measured current and the speed. Inside one prop at one voltage they
+    rise together with throttle, so they are nearly proportional and the fit's split between
+    resistance and back-EMF constant is decided by the small part of the spread that is not
+    proportional: a second prop, a second battery voltage, or the offset term. That is measurable
+    before any fit is attempted, and it is worth reporting next to the error, because a badly
+    conditioned group's R and Ke mean very little even when its speed prediction is good.
+
+    ``corr_i_w`` is the correlation of the two regressors over the pooled rows, ``cond_2x2`` the
+    condition number of the design matrix with each column scaled to unit norm (1.0 would be
+    perfectly orthogonal, large is collinear).
+    """
+    i = np.array([r["current_a"] for r in rows], dtype=float)
+    w = np.array([r["rpm"] * 2 * math.pi / 60.0 for r in rows], dtype=float)
+    out = {"n_props": len({r["prop"] for r in rows}),
+           "n_voltages": len({round(r["voltage_v"], 3) for r in rows}),
+           "v_min": min(r["voltage_v"] for r in rows),
+           "v_max": max(r["voltage_v"] for r in rows),
+           "corr_i_w": None, "cond_2x2": None}
+    if len(rows) > 2 and i.std() > 0 and w.std() > 0:
+        out["corr_i_w"] = float(np.corrcoef(i, w)[0, 1])
+        A = np.column_stack([i, w])
+        norms = np.linalg.norm(A, axis=0)
+        if np.all(norms > 0):
+            out["cond_2x2"] = float(np.linalg.cond(A / norms))
+    return out
+
+
 def physically_valid(model, r_min=1e-4, r_max=5.0):
     """Reject only non-physical fits.
 

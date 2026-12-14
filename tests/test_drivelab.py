@@ -1,7 +1,7 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import fit, thermal, vehicle
+from drivelab import fit, report, thermal, vehicle
 
 
 def synthetic_rows(R=0.08, Ke=0.006, n=40):
@@ -76,16 +76,6 @@ def test_thermal_limits_scale_the_right_way():
     assert abs(at_tau / steady - (1 - math.exp(-1))) < 1e-9
 
 
-if __name__ == "__main__":
-    test_fit_recovers_constants()
-    test_split_is_by_prop()
-    test_physically_valid_rejects_nonsense()
-    test_label_mismatch_is_not_an_exclusion()
-    test_vehicle_is_physically_sane()
-    test_thermal_limits_scale_the_right_way()
-    print("all tests passed")
-
-
 def test_cold_simulation_is_unchanged_without_thermal():
     m = {"Ke": 0.006, "R_ohm": 0.05}
     kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=1.2,
@@ -109,28 +99,38 @@ def test_winding_settles_at_the_steady_rise_below_the_rating():
 
 
 def test_overheating_comes_sooner_on_a_steeper_climb():
+    # 60 C limit, not the 120 C default: at 120 C this cell does not overheat on any grade tested,
+    # because the current falls away as the motor speeds up and the loss with it
     m = {"Ke": 0.0058, "R_ohm": 0.05}
-    times = []
+    times, peaks = [], []
     for grade in (25.0, 30.0, 40.0):
         res = vehicle.simulate(m, battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035,
                                mass_kg=6.0, current_limit_a=30.0, t_end=60.0,
                                grade_pct=grade,
-                               thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0,
-                                        "t_amb_c": 25.0, "t_max_c": 120.0})
+                               thermal={"rth_k_per_w": 4.0, "cth_j_per_k": 8.0,
+                                        "t_amb_c": 25.0, "t_max_c": 60.0})
         times.append(res["overheat_at_s"])
-        assert res["winding_temp_c_max"] > 120.0, (grade, res["winding_temp_c_max"])
+        peaks.append(res["winding_temp_c_max"])
+        assert res["overheat_at_s"] is not None, (grade, res["winding_temp_c_max"])
         assert abs(res["continuous_current_a"]
-                   - thermal.continuous_current(0.05, 2.0, 25.0, 120.0, hot=True)) < 1e-9
+                   - thermal.continuous_current(0.05, 4.0, 25.0, 60.0, hot=True)) < 1e-9
     assert times[0] > times[1] > times[2], times
+    assert peaks[0] < peaks[1] < peaks[2], peaks
 
 
 def test_a_worse_thermal_path_overheats_sooner():
     m = {"Ke": 0.0058, "R_ohm": 0.05}
     kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=6.0,
               current_limit_a=30.0, t_end=60.0, grade_pct=30.0)
-    good = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 1.0})
-    bad = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 4.0})
-    assert bad["overheat_at_s"] < good["overheat_at_s"], (good["overheat_at_s"], bad["overheat_at_s"])
+    good = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 1.0, "cth_j_per_k": 8.0, "t_max_c": 60.0})
+    bad = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 4.0, "cth_j_per_k": 8.0, "t_max_c": 60.0})
+    assert bad["overheat_at_s"] is not None and good["overheat_at_s"] is None, (
+        good["overheat_at_s"], bad["overheat_at_s"])
+    assert bad["winding_temp_c_max"] > good["winding_temp_c_max"], (
+        good["winding_temp_c_max"], bad["winding_temp_c_max"])
+    # a worse path also means a lower continuous rating, by 1/sqrt(rth)
+    assert bad["continuous_current_a"] < good["continuous_current_a"] / 1.9, (
+        good["continuous_current_a"], bad["continuous_current_a"])
 
 
 def test_range_split_tells_interpolation_from_extrapolation():
@@ -175,7 +175,9 @@ def test_residuals_report_a_row_that_does_not_fit():
     rows = synthetic_rows()
     model = fit.fit_model(rows)
     bad = dict(rows[0])
-    bad["voltage_v"] = bad["voltage_v"] + 0.5          # 500 mV of extra drop the model cannot see
+    # 500 mV of extra drop the model cannot see: the residual is measured against the *effective*
+    # voltage V_batt*duty, so the duty has to carry the offset, not the battery voltage
+    bad["throttle"] = bad["throttle"] + 0.5 / bad["voltage_v"] * 100.0
     res = fit.residuals(model, [bad])
     assert abs(abs(res["rms_v"]) - 0.5) < 0.02, res["rms_v"]
     assert abs(res["max_abs_v"] - 0.5) < 0.02, res["max_abs_v"]
@@ -191,3 +193,43 @@ def test_scattered_rows_show_a_bigger_residual_than_clean_ones():
     r_clean = fit.residuals(m_clean, clean)
     r_scat = fit.residuals(m_scat, scattered)
     assert r_scat["rms_v"] > 10 * r_clean["rms_v"], (r_scat["rms_v"], r_clean["rms_v"])
+
+def test_conditioning_sees_a_collinear_group():
+    # one prop, one voltage: current and speed are proportional, so R and Ke cannot be separated
+    rows = [{"prop": "p0", "voltage_v": 12.0, "current_a": 1.0 + 0.3 * k,
+             "rpm": (200.0 + 60.0 * k) * 60 / (2 * math.pi), "throttle": 30.0 + 4 * k,
+             "kv": 1600, "thrust_g": None} for k in range(10)]
+    one = fit.conditioning(rows)
+    assert one["n_props"] == 1 and one["n_voltages"] == 1
+    assert one["corr_i_w"] > 0.999, one
+    assert one["cond_2x2"] > 50, one
+    # a second voltage breaks the proportionality and the design matrix improves
+    spread = rows + [dict(r, voltage_v=16.0, current_a=r["current_a"] * 1.4) for r in rows]
+    two = fit.conditioning(spread)
+    assert two["n_voltages"] == 2
+    assert two["corr_i_w"] < one["corr_i_w"], (one["corr_i_w"], two["corr_i_w"])
+    assert two["cond_2x2"] < one["cond_2x2"], (one["cond_2x2"], two["cond_2x2"])
+
+
+def test_conditioning_handles_a_degenerate_group():
+    flat = [{"prop": "p0", "voltage_v": 12.0, "current_a": 2.0, "rpm": 5000.0,
+             "throttle": 40.0, "kv": 1600, "thrust_g": None} for _ in range(6)]
+    c = fit.conditioning(flat)
+    assert c["corr_i_w"] is None and c["cond_2x2"] is None, c
+
+
+def test_rank_correlation_is_scale_free():
+    a = [1.0, 2.0, 3.0, 4.0, 5.0]
+    b = [0.1, 0.2, 0.3, 0.4, 0.5]
+    assert abs(report.rank_corr(a, b) - 1.0) < 1e-12
+    assert abs(report.rank_corr(a, list(reversed(b))) + 1.0) < 1e-12
+    assert report.rank_corr([1.0, 2.0], [1.0, 2.0]) is None
+
+
+if __name__ == "__main__":
+    tests = [(name, fn) for name, fn in sorted(globals().items())
+             if name.startswith("test_") and callable(fn)]
+    for name, fn in tests:
+        fn()
+        print("ok  ", name)
+    print("all %d tests passed" % len(tests))

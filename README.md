@@ -118,6 +118,29 @@ not one straight line in the voltage equation, so the fit is not a model of anyt
 them scatter (ESC timing, a hot winding, a propeller fitted differently than labelled) would need
 the bench notes, which the dataset does not carry. It is reported, not explained away.
 
+The obvious suspect is identifiability: current and speed rise together with throttle, so a group
+whose rows all come from one propeller at one voltage cannot separate resistance from back-EMF
+constant at all. The report now measures that too, before any fit is attempted, and the answer is
+that it is not the problem. Across the 51 scored groups the two regressors are correlated at a
+median of 0.914 and the scaled design matrix has a median condition number of 5.3, which is healthy;
+more to the point, the held-out error does not track either of them (rank correlation -0.37 against
+the current-speed correlation, -0.18 against the condition number). A group that is *better*
+conditioned is if anything more likely to be one of the bad ones.
+
+What the error does track is how many battery voltages the group pools:
+
+| groups | median held-out speed error |
+| --- | --- |
+| 8 with rows at a single voltage | 2.6% |
+| 43 pooling several voltages | 15.5% |
+
+The rank correlation between error and the voltage ratio `v_max/v_min` is 0.48, and the four worst
+groups pool 4, 6, 17 and 21 distinct voltages. Pooling rows taken at different battery voltages is
+where one lumped model stops being one model, which is the same thing the residuals say from the
+other side. The practical reading for anyone using this tool on their own data: fit within one
+battery voltage, or expect the error to be the dataset's disagreement with itself rather than your
+motor's parameters.
+
 Two things the figures make hard to miss:
 
 - **The printed Kv is marketing copy, the bench row is the measurement.** The fitted Kv lands within 40% of the printed label for most motors, but 7 of 51 miss by more than that, and the median fitted-to-labelled ratio is 0.92. Fits are kept when they disagree with the label, because the label is not evidence.
@@ -246,7 +269,7 @@ python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed
+# 5. tests, no pytest needed: every test_* function in the file runs, 18 of them
 python3 tests/test_drivelab.py
 ```
 

@@ -6,6 +6,27 @@ import numpy as np
 from . import data, fit
 
 
+def rank_corr(a, b):
+    """Spearman rank correlation, so a handful of 100%+ errors cannot set the number."""
+    if len(a) < 3:
+        return None
+
+    def rank(v):
+        order = sorted(range(len(v)), key=lambda i: v[i])
+        out = [0.0] * len(v)
+        for pos, i in enumerate(order):
+            out[i] = float(pos)
+        return out
+
+    ra, rb = rank(a), rank(b)
+    n = len(a)
+    ma, mb = sum(ra) / n, sum(rb) / n
+    cov = sum((x - ma) * (y - mb) for x, y in zip(ra, rb))
+    sa = sum((x - ma) ** 2 for x in ra) ** 0.5
+    sb = sum((y - mb) ** 2 for y in rb) ** 0.5
+    return (cov / (sa * sb)) if sa and sb else None
+
+
 def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=10.0):
     doc = data.load_motors(path)
     pooled_inside, pooled_outside = [], []
@@ -63,6 +84,7 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             holdout["i"].append([round(r["current_a"], 2), round(i_hat, 2)])
         sp = fit.score_split(best["model"], train, test)
         resid = fit.residuals(best["model"], rows)
+        cond = fit.conditioning(train)
         pooled_inside.extend(sp["inside_errors"])
         pooled_outside.extend(sp["outside_errors"])
         rows_out.append({
@@ -89,10 +111,37 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             "n_inside": sp["n_inside"],
             "n_outside": sp["n_outside"],
             "with_offset": best["with_offset"],
+            "n_props_train": cond["n_props"],
+            "n_voltages_train": cond["n_voltages"],
+            "v_min": cond["v_min"],
+            "v_max": cond["v_max"],
+            "corr_i_w": cond["corr_i_w"],
+            "cond_2x2": cond["cond_2x2"],
             "holdout": holdout,
         })
     rows_out.sort(key=lambda r: r["err_speed_pct"])
+    single_voltage = [r for r in rows_out if r["n_voltages_train"] == 1]
+    multi_voltage = [r for r in rows_out if r["n_voltages_train"] > 1]
+    conds = [r["cond_2x2"] for r in rows_out if r["cond_2x2"] is not None]
+    corrs = [r["corr_i_w"] for r in rows_out if r["corr_i_w"] is not None]
     return rows_out, {"considered": considered, "scored": len(rows_out),
+                      "single_voltage_groups": len(single_voltage),
+                      "multi_voltage_groups": len(multi_voltage),
+                      "median_err_single_voltage_pct": (statistics.median(
+                          [r["err_speed_pct"] for r in single_voltage]) if single_voltage else None),
+                      "median_err_multi_voltage_pct": (statistics.median(
+                          [r["err_speed_pct"] for r in multi_voltage]) if multi_voltage else None),
+                      "median_cond_2x2": statistics.median(conds) if conds else None,
+                      "median_corr_i_w": statistics.median(corrs) if corrs else None,
+                      "rank_corr_err_v_ratio": rank_corr(
+                          [r["err_speed_pct"] for r in rows_out],
+                          [r["v_max"] / r["v_min"] for r in rows_out]),
+                      "rank_corr_err_vs_corr_i_w": rank_corr(
+                          [r["err_speed_pct"] for r in rows_out],
+                          [r["corr_i_w"] for r in rows_out if r["corr_i_w"] is not None]),
+                      "rank_corr_err_vs_cond": rank_corr(
+                          [r["err_speed_pct"] for r in rows_out],
+                          [r["cond_2x2"] for r in rows_out if r["cond_2x2"] is not None]),
                       "skipped": skipped, "excluded": excluded,
                       "pooled_err_inside_pct": (statistics.median(pooled_inside)
                                                 if pooled_inside else None),
@@ -134,6 +183,15 @@ def summary(rows, audit=None):
         "median_resid_rms_mv_bad": statistics.median(resid_bad) if resid_bad else None,
         "n_good": len(resid_good),
         "n_bad": len(resid_bad),
+        "single_voltage_groups": audit.get("single_voltage_groups") if audit else None,
+        "multi_voltage_groups": audit.get("multi_voltage_groups") if audit else None,
+        "median_err_single_voltage_pct": audit.get("median_err_single_voltage_pct") if audit else None,
+        "median_err_multi_voltage_pct": audit.get("median_err_multi_voltage_pct") if audit else None,
+        "median_cond_2x2": audit.get("median_cond_2x2") if audit else None,
+        "median_corr_i_w": audit.get("median_corr_i_w") if audit else None,
+        "rank_corr_err_v_ratio": audit.get("rank_corr_err_v_ratio") if audit else None,
+        "rank_corr_err_vs_corr_i_w": audit.get("rank_corr_err_vs_corr_i_w") if audit else None,
+        "rank_corr_err_vs_cond": audit.get("rank_corr_err_vs_cond") if audit else None,
         "pooled_err_inside_pct": audit.get("pooled_err_inside_pct") if audit else None,
         "pooled_err_outside_pct": audit.get("pooled_err_outside_pct") if audit else None,
     }
@@ -179,6 +237,21 @@ def markdown(rows, summ, dataset_note, audit=None):
             "fitted better by any R and Ke, which is what the worst rows in the table are.\n" % (
                 summ["median_resid_rms_mv"], summ["median_resid_rms_mv_good"], summ["n_good"],
                 summ["median_resid_rms_mv_bad"], summ["n_bad"]))
+    if summ.get("median_cond_2x2") is not None:
+        lines.append(
+            "Can R and Ke be separated at all? The two regressors are the measured current and the "
+            "speed, and they rise together with throttle, so the split rests on the part of the "
+            "spread that is not proportional. Over the scored groups the two are correlated at a "
+            "median of %.3f and the scaled design matrix has a median condition number of %.1f, "
+            "which is not the problem: the error does not track it. What it does track is how widely "
+            "the pooled battery voltages differ. The %d groups whose rows were all measured at one "
+            "voltage have a median held-out error of %.1f%%; the %d that pool several voltages have "
+            "%.1f%%, and the rank correlation between error and the voltage ratio v_max/v_min is "
+            "%.2f. Pooling rows taken at different battery voltages is where this model stops "
+            "being one model, which is the same thing the residuals say from the other side.\n" % (
+                summ["median_corr_i_w"], summ["median_cond_2x2"], summ["single_voltage_groups"],
+                summ["median_err_single_voltage_pct"], summ["multi_voltage_groups"],
+                summ["median_err_multi_voltage_pct"], summ["rank_corr_err_v_ratio"] or 0.0))
     if summ.get("median_err_inside_pct") is not None and summ.get("heldout_rows_inside"):
         lines.append(
             "Held-out rows split by whether they sit inside the range the model was fitted on "
