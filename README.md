@@ -207,7 +207,20 @@ that without looking at the score for four of its five bars, so the agreement is
 a restatement.
 
 The residual bar is the strictest, so the same funnel is printed at three of them: 1% of bus gives 2
-usable groups, 2% gives 3, 5% gives 5. Loosening it tenfold does not rescue the dataset, because the
+usable groups, 2% gives 3, 5% gives 5.
+
+Why the rest fail is a separate question from how badly, and the committed results answer it. If the
+leftover tracked current, the lumped model would be missing a term that scales with current - a
+series drop, saturation - and adding that term would fix the group. It does not: the median
+correlation between the residual and the measured current is 0.18 across the 51 groups, and none
+exceeds 0.5. If one bench row dominated the RMS, the fix would be to drop that row. That does not
+show up either: the median ratio of largest residual to RMS is 2.36, where ordinary scatter over this
+many rows gives about 2.72, and no group is above 4. The leftover is diffuse scatter with no
+structure along the regressor the fit uses and no dominant row, so there is nothing left for a better
+fit to find. That is the same conclusion the voltage-spread bar reaches from the other side: what
+these groups pool is the problem, not what the fit does with it.
+
+ Loosening it tenfold does not rescue the dataset, because the
 other bars are already doing most of the cutting. What limits this repo is not the plane fit, it is
 that for most groups the fit's own standard errors are large: the median group pins `Ke` to 9% and
 `R` to 33%, so its car number is worth about a tenth of a km/h digit, as the sensitivity table above
@@ -345,7 +358,7 @@ python3 -m drivelab audit --fit results/fit_results.json
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 29 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 32 of them
 python3 tests/test_drivelab.py
 ```
 

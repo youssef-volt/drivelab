@@ -14,6 +14,7 @@ and reports any bar that does not actually separate good groups from bad ones.
 Nothing here ranks motors by how fast they make the car. A group that fails a bar still has a fitted
 R and Ke; the point is that they are not known well enough to quote a car number from.
 """
+import math
 import statistics
 
 #: (key, bar, label, why). A group passes when its number is at or below the bar.
@@ -100,6 +101,52 @@ def evidence(rows):
     return out
 
 
+#: a group whose largest residual is this many times its RMS has a few spikes, not scatter
+SPIKE_RATIO = 4.0
+
+#: a residual that tracks current this closely is a missing current-dependent term, not scatter
+STRUCTURE_CORR = 0.5
+
+
+def residual_shape(rows):
+    """Is the leftover scatter, or a term the model is missing?
+
+    The audit above says which groups are usable. This asks why the rest are not, using the two
+    committed numbers that answer it. If the residual tracked current, the lumped model would be
+    missing something that scales with current - a series drop, saturation - and adding that term
+    would fix it. If one row dominated the RMS, the fix would be to drop that row. Neither shows up,
+    which is a different conclusion from "the fit is bad": it says there is nothing left to fit.
+
+    ``max/rms`` is compared against the value a Gaussian of the same size would give, sqrt(2 ln n),
+    so a ratio below it is what ordinary scatter looks like and a much larger one is a spike.
+    """
+    groups = [r for r in rows if r.get("resid_rms_mv") and r.get("resid_max_mv") is not None]
+    if not groups:
+        return None
+    corrs = [r["resid_corr_i"] for r in groups if r.get("resid_corr_i") is not None]
+    ratios = [r["resid_max_mv"] / r["resid_rms_mv"] for r in groups]
+    gaussian = [math.sqrt(2.0 * math.log(max(r.get("n_train", 0) + r.get("n_test", 0), 2)))
+                for r in groups]
+    failing = [r for r in groups if r["resid_rms_mv"] / (1000.0 * r["v_max"]) > BARS[0][1]]
+    passing = [r for r in groups if r["resid_rms_mv"] / (1000.0 * r["v_max"]) <= BARS[0][1]]
+    return {
+        "groups": len(groups),
+        "median_abs_corr_current": (statistics.median([abs(c) for c in corrs]) if corrs else None),
+        "structured_groups": sum(1 for c in corrs if abs(c) > STRUCTURE_CORR),
+        "n_corr": len(corrs),
+        "median_max_over_rms": statistics.median(ratios),
+        "median_gaussian_max_over_rms": statistics.median(gaussian),
+        "spiky_groups": sum(1 for v in ratios if v > SPIKE_RATIO),
+        "failing_groups": len(failing),
+        "failing_median_abs_corr": (statistics.median([abs(r["resid_corr_i"]) for r in failing
+                                                       if r.get("resid_corr_i") is not None])
+                                    if failing else None),
+        "passing_median_abs_corr": (statistics.median([abs(r["resid_corr_i"]) for r in passing
+                                                       if r.get("resid_corr_i") is not None])
+                                    if passing else None),
+    }
+
+
 def funnel(rows, resid_bar=None):
     """How many groups survive all bars together, and how the count falls away.
 
@@ -149,6 +196,22 @@ def to_markdown(rows):
     lines.append("Worst first: the ten least trustworthy groups, not the ten fastest. Residual is "
                  "the RMS leftover of the measured rows as a fraction of the group's bus voltage, so "
                  "a 4.2 V group and a 32 V group are held to the same standard.")
+    lines.append("")
+    shape = residual_shape(rows)
+    if shape:
+        lines.append("")
+        lines.append("Why the rest fail. If the leftover tracked current the model would be missing a "
+                     "term that scales with current; the median |correlation| between the residual and "
+                     "the measured current is %.2f over %d groups, and %d of them exceed %.1f. If one "
+                     "row dominated, the largest residual would be far above the RMS: the median "
+                     "max/rms is %.2f where ordinary scatter of this many rows gives about %.2f, and "
+                     "%d groups exceed %.1f. The leftover is diffuse scatter with no structure along "
+                     "the regressor and no dominant row, so there is nothing left for a better fit to "
+                     "find - which is what the residual bar is measuring." % (
+                         shape["median_abs_corr_current"] or 0.0, shape["n_corr"],
+                         shape["structured_groups"], STRUCTURE_CORR,
+                         shape["median_max_over_rms"], shape["median_gaussian_max_over_rms"],
+                         shape["spiky_groups"], SPIKE_RATIO))
     lines.append("")
     lines.append("The residual bar is the one that decides most of this, so here is the count at "
                  "three of them, everything else unchanged: " + ", ".join(

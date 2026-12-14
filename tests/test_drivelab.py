@@ -315,10 +315,13 @@ def test_the_sensitivity_envelope_contains_the_fitted_point():
 
 
 def audit_row(motor="m", resid_mv=10.0, v_max=24.0, v_min=23.5, ke_se=0.01, r_se=0.02,
-              err=1.0):
+              err=1.0, corr=0.0, resid_max_mv=None, n_train=30, n_test=10):
     """A fit_results-shaped row, so the audit can be exercised without the dataset."""
     return {"motor": motor, "resid_rms_mv": resid_mv, "v_max": v_max, "v_min": v_min,
-            "Ke_rel_se": ke_se, "R_rel_se": r_se, "err_speed_pct": err}
+            "Ke_rel_se": ke_se, "R_rel_se": r_se, "err_speed_pct": err,
+            "resid_corr_i": corr, "n_train": n_train, "n_test": n_test,
+            "resid_max_mv": (None if resid_mv is None else 2.5 * resid_mv)
+            if resid_max_mv is None else resid_max_mv}
 
 
 def test_a_clean_group_passes_every_bar():
@@ -365,6 +368,34 @@ def test_a_bar_that_does_not_separate_is_reported_as_such():
     assert not ev["Ke_rel_se"]["separates"], ev["Ke_rel_se"]
     md = audit.to_markdown(rows)
     assert "plane residual" in md and "Worst first" in md
+
+
+def test_residual_shape_separates_scatter_from_a_missing_term():
+    scatter = [audit_row("s%d" % k, corr=0.1) for k in range(5)]
+    shape = audit.residual_shape(scatter)
+    assert shape["structured_groups"] == 0, shape
+    assert abs(shape["median_abs_corr_current"] - 0.1) < 1e-9
+    assert shape["spiky_groups"] == 0
+    # a residual that tracks current is a term the model is missing
+    shaped = [audit_row("t%d" % k, corr=0.85) for k in range(3)]
+    assert audit.residual_shape(shaped)["structured_groups"] == 3
+    # one row dominating is a spike, not scatter
+    spiky = [audit_row("u", resid_mv=100.0, resid_max_mv=900.0)]
+    assert audit.residual_shape(spiky)["spiky_groups"] == 1
+
+
+def test_residual_shape_compares_against_what_scatter_would_look_like():
+    """max/rms of 2.5 is ordinary for 40 rows; the Gaussian expectation is the bar, not a guess."""
+    shape = audit.residual_shape([audit_row("a"), audit_row("b")])
+    assert 2.4 < shape["median_gaussian_max_over_rms"] < 2.9, shape["median_gaussian_max_over_rms"]
+    assert abs(shape["median_max_over_rms"] - 2.5) < 1e-9
+
+
+def test_residual_shape_is_reported_in_the_markdown():
+    rows = [audit_row("clean"), audit_row("bad", resid_mv=900.0, corr=0.7)]
+    md = audit.to_markdown(rows)
+    assert "Why the rest fail" in md
+    assert "0 of them exceed" in md or "1 of them exceed" in md
 
 
 if __name__ == "__main__":
