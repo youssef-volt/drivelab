@@ -398,6 +398,75 @@ def test_residual_shape_is_reported_in_the_markdown():
     assert "0 of them exceed" in md or "1 of them exceed" in md
 
 
+def _readme_table_rows(section_start, section_end):
+    import os as _os
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(root, "README.md")) as fh:
+        text = fh.read()
+    body = text[text.index(section_start):text.index(section_end)]
+    return [l for l in body.splitlines() if l.startswith("|")][2:]
+
+
+def _close(printed, actual):
+    """The README rounds, so compare at the precision it prints."""
+    printed = printed.replace("**", "").replace("%", "").replace(" A", "").strip()
+    decimals = len(printed.split(".")[1]) if "." in printed else 0
+    return abs(float(printed) - float(actual)) <= 0.505 * 10.0 ** (-decimals)
+
+
+def test_the_readme_motor_table_matches_the_committed_fit():
+    """Nine rows of numbers pasted by hand from fit_results.json, checked cell by cell."""
+    import json as _json
+    import os as _os
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(root, "results", "fit_results.json")) as fh:
+        rows = _json.load(fh)["rows"]
+    by_motor = {r["motor"]: r for r in rows}
+    checked = 0
+    bad = []
+    for line in _readme_table_rows("## Results, measured side", "Median held-out speed error"):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        name = cells[0]
+        assert name in by_motor, "README lists a motor that is not in fit_results.json: %r" % name
+        r = by_motor[name]
+        for label, printed, actual in (
+                ("kv label", cells[1], r["kv_label"]),
+                ("R", cells[2], r["R_mohm"]),
+                ("Ke", cells[3], r["Ke"]),
+                ("fitted Kv", cells[4], r["kv_fit"]),
+                ("speed error", cells[5], r["err_speed_pct"]),
+                ("current error", cells[6], r["err_current_abs_a"])):
+            checked += 1
+            if not _close(printed, actual):
+                bad.append("%s %s: README %s, code %.4f" % (name, label, printed, actual))
+    assert checked >= 50, checked
+    assert not bad, bad
+
+
+def test_the_readme_headline_numbers_match_the_committed_summary():
+    """The three numbers a reader quotes, plus the skip counts, from the files that produce them."""
+    import json as _json
+    import os as _os
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(root, "results", "fit_results.json")) as fh:
+        doc = _json.load(fh)
+    summ, audit = doc["summary"], doc["audit"]
+    text = open(_os.path.join(root, "README.md")).read()
+    assert "The dataset holds 200 motors." in text
+    assert "%d of them carry usable bench rows, and %d of those could be fitted" % (
+        audit["considered"], audit["scored"]) in text, (audit["considered"], audit["scored"])
+    sk = audit["skipped"]
+    assert ("%d motors had too few usable rows" % sk["too_few_rows"]) in text
+    assert ("%d had a single propeller" % sk["too_few_props"]) in text
+    assert ("%d had no identifiable fit" % sk["no_identifiable_fit"]) in text
+    assert "Median held-out speed error %.1f%%, 90th percentile %.1f%%." % (
+        summ["median_err_speed_pct"], summ["p90_err_speed_pct"]) in text
+    assert "**%.1f%%**" % summ["best_err_speed_pct"] in text
+    assert "**%.1f%%**" % summ["worst_err_speed_pct"] in text
+    # the skips and the scored groups account for the dataset, with nothing dropped unannounced
+    assert sum(sk.values()) + audit["scored"] == 200, (sk, audit["scored"])
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

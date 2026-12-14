@@ -82,15 +82,15 @@ The dataset holds 200 motors. 76 of them carry usable bench rows, and 51 of thos
 |---|---|---|---|---|---|---|
 | T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | **0.6%** | 0.48 A |
 | T-Motor IT'S 2208 | 1750 | 147.9 | 0.00563 | 1696 | 0.7% | 0.32 A |
-| VCI HOBBY 2207 LT (Fire) | 2160 | 172.4 | 0.00416 | 2295 | 0.9% | 0.47 A |
+| VCI HOBBY 2207 LT - (Fire) | 2160 | 172.4 | 0.00416 | 2295 | 0.9% | 0.47 A |
 | VCI HOBBY Yuki Savage 2207 | 2120 | 133.9 | 0.00414 | 2308 | 1.1% | 0.72 A |
 | T-Motor F1203 | 7000 | 512.2 | 0.00167 | 5715 | 1.6% | 0.12 A |
 | Axisflying AE 2207 | 1850 | 81.1 | 0.00670 | 1425 | 3.1% | 7.00 A |
-| T-Motor Velox V2306 V3.0 | 1500 | 300.3 | 0.00387 | 2467 | 47.6% | 9.87 A |
+| T-Motor Velox V2306 V3.0 2306 | 1500 | 300.3 | 0.00387 | 2467 | 47.6% | 9.87 A |
 | BrotherHobby VS 2207 | 2400 | 129.8 | 0.00375 | 2546 | 59.4% | 40.11 A |
 | BrotherHobby VY 1507 | 4150 | 300.4 | 0.00290 | 3292 | **184.9%** | 29.91 A |
 
-Median held-out speed error 10.8%, 90th percentile 33.0%. The worst motor is useless for prediction and stays in the table anyway. All 51 rows are in [results/fit_report.md](results/fit_report.md), machine-readable in `results/fit_results.json`.
+Median held-out speed error 10.8%, 90th percentile 33.0%. The worst motor is useless for prediction and stays in the table anyway. All 51 rows are in [results/fit_report.md](results/fit_report.md), machine-readable in `results/fit_results.json`. That table and the headline numbers around it are checked against that file by the test suite, cell by cell, at the precision they are printed to, so a hand-edited number fails rather than ageing quietly.
 
 <p align="center">
   <img src="results/error_landscape.png" alt="left: Kv printed on the datasheet against Kv from the bench fit, with a 40 percent band; right: held-out speed error against held-out current error" width="880">
@@ -360,7 +360,7 @@ python3 -m drivelab audit --fit results/fit_results.json
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 32 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 34 of them
 python3 tests/test_drivelab.py
 ```
 
