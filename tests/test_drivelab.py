@@ -161,3 +161,33 @@ def test_extrapolated_rows_score_worse_than_rows_inside_the_range():
     sp2 = fit.score_split(model, train, [far])
     assert sp2["n_outside"] == 1 and sp2["n_inside"] == 0, sp2
     assert sp2["err_outside_pct"] > sp["err_inside_pct"], (sp2, sp)
+
+
+def test_residuals_vanish_for_a_row_that_sits_on_the_plane():
+    rows = synthetic_rows()
+    model = fit.fit_model(rows)
+    res = fit.residuals(model, rows)
+    assert res["n"] == len(rows)
+    assert res["rms_v"] < 1e-6, res["rms_v"]
+
+
+def test_residuals_report_a_row_that_does_not_fit():
+    rows = synthetic_rows()
+    model = fit.fit_model(rows)
+    bad = dict(rows[0])
+    bad["voltage_v"] = bad["voltage_v"] + 0.5          # 500 mV of extra drop the model cannot see
+    res = fit.residuals(model, [bad])
+    assert abs(abs(res["rms_v"]) - 0.5) < 0.02, res["rms_v"]
+    assert abs(res["max_abs_v"] - 0.5) < 0.02, res["max_abs_v"]
+
+
+def test_scattered_rows_show_a_bigger_residual_than_clean_ones():
+    clean = synthetic_rows()
+    scattered = [dict(r) for r in clean]
+    for k, r in enumerate(scattered):
+        r["voltage_v"] = r["voltage_v"] + (0.15 if k % 2 else -0.15)
+    m_clean = fit.fit_model(clean)
+    m_scat = fit.fit_model(scattered)
+    r_clean = fit.residuals(m_clean, clean)
+    r_scat = fit.residuals(m_scat, scattered)
+    assert r_scat["rms_v"] > 10 * r_clean["rms_v"], (r_scat["rms_v"], r_clean["rms_v"])

@@ -103,6 +103,31 @@ def in_training_range(train, row):
     return (min(ti) <= row["current_a"] <= max(ti)) and (min(tw) <= row["rpm"] <= max(tw))
 
 
+def residuals(model, rows):
+    """How far the measured rows sit off the model's plane, in volts.
+
+    The model says V_batt * duty = R I + Ke w + V0. For a group of bench rows that really is one
+    motor at one temperature, the left side minus the right side is a straight-line residual: it
+    should be millivolts and structureless. A group whose rows scatter off that plane cannot be
+    fitted better by any choice of R and Ke, and this number says so before any error percentage
+    does.
+    """
+    res = []
+    for r in rows:
+        v_eff = r["voltage_v"] * r["throttle"] / 100.0
+        w = r["rpm"] * 2 * math.pi / 60.0
+        res.append(v_eff - (model["R_ohm"] * r["current_a"] + model["Ke"] * w + model["V0_v"]))
+    if not res:
+        return {"n": 0, "rms_v": None, "max_abs_v": None, "corr_with_current": None}
+    arr = np.array(res, dtype=float)
+    cur = np.array([r["current_a"] for r in rows], dtype=float)
+    corr = None
+    if len(arr) > 2 and arr.std() > 1e-12 and cur.std() > 1e-12:
+        corr = float(np.corrcoef(arr, cur)[0, 1])
+    return {"n": len(arr), "rms_v": float(np.sqrt(np.mean(arr ** 2))),
+            "max_abs_v": float(np.max(np.abs(arr))), "corr_with_current": corr}
+
+
 def score_split(model, train, test):
     """Held-out speed error, separated into rows inside the fitted range and rows outside it."""
     inside, outside = [], []

@@ -17,6 +17,8 @@ Groups considered: 76. Scored: 51. Skipped for too few usable rows: 135, too few
 
 Labelled Kv disagrees with the bench fit by more than 40% in 7 of 51 groups (median fitted/labelled ratio 0.92). Those fits are kept: the label is marketing copy, the bench row is the measurement.
 
+Residuals of the measured rows against the fitted plane (V_batt*duty - R*I - Ke*w - V0): median 2064 mV over all groups, 734 mV for the 25 groups under 10% held-out error and 3707 mV for the 8 groups over 30%. A group whose rows scatter off that plane cannot be fitted better by any R and Ke, which is what the worst rows in the table are.
+
 Held-out rows split by whether they sit inside the range the model was fitted on (current and speed both): 628 rows inside, pooled median speed error 9.5%; 126 rows outside, pooled median 15.3%. A held-out propeller is not automatically an extrapolation, and the median of the per-group medians is 10.4% and 12.6%.
 
 | motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |

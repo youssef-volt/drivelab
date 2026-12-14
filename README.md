@@ -100,10 +100,23 @@ the 754 held-out rows, 628 sit inside that range with a pooled median error of 9
 outside with 15.3%. So a held-out propeller is not automatically an extrapolation, and being outside
 the fitted range costs about 60% more error.
 
-That split does not explain the worst motors. BrotherHobby VY 1507 is 188% wrong on its own
-interpolation rows, not on the rows outside the range, so its problem is that its bench rows do not
-lie on the model's plane at all. Naming the cause there would need the raw bench notes, which the
-dataset does not carry. It is reported, not explained away.
+That split does not explain the worst motors, and the report now carries the number that does. For
+every group it prints the residual of the measured rows against the fitted plane,
+`V_batt * duty - R*I - Ke*w - V0`, in millivolts. The model has three parameters, so if the rows of
+one group really are one motor at one temperature, that residual should be millivolts and
+structureless:
+
+| groups | median residual |
+| --- | --- |
+| all 51 | 2064 mV |
+| the 25 under 10% held-out error | 734 mV |
+| the 8 over 30% | 3707 mV |
+
+BrotherHobby VY 1507, the 184.9% one, scatters 5.5 V rms off its own plane with a single row 13.6 V
+away. No choice of R and Ke can fit that, which is the honest reason it is unusable: the rows are
+not one straight line in the voltage equation, so the fit is not a model of anything. What makes
+them scatter (ESC timing, a hot winding, a propeller fitted differently than labelled) would need
+the bench notes, which the dataset does not carry. It is reported, not explained away.
 
 Two things the figures make hard to miss:
 
