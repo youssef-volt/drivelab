@@ -3,7 +3,7 @@ import argparse, json, os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from . import data, fit, report, thermal, vehicle
+from . import data, fit, report, sensitivity, thermal, vehicle
 
 
 def cmd_fit(args):
@@ -46,6 +46,26 @@ def cmd_fit(args):
         print("excluded:", e)
     print("best:", best["motor"], "kv", best["kv_label"], "err", round(best["err_speed_pct"], 1))
     return rows
+
+
+def cmd_sensitivity(args):
+    """Push the fit's own uncertainty through the vehicle simulation."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if args.rank >= len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    row = dict(rows[args.rank])
+    row["rank"] = args.rank
+    car = {k: v for k, v in (("battery_v", args.battery), ("gear_ratio", args.gear),
+                             ("wheel_radius_m", args.wheel), ("mass_kg", args.mass),
+                             ("current_limit_a", args.current),
+                             ("target_speed_mps", args.target)) if v is not None}
+    rep = sensitivity.report(row, **car)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(sensitivity.to_markdown(rep))
+    return rep
 
 
 def cmd_sim(args):
@@ -142,6 +162,18 @@ def cmd_thermal(args):
 def main():
     p = argparse.ArgumentParser(prog="drivelab")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sn = sub.add_parser("sensitivity", help="how far the fit's own error moves the car numbers")
+    sn.add_argument("--fit", default="results/fit_results.json")
+    sn.add_argument("--rank", type=int, default=0)
+    sn.add_argument("--battery", type=float, default=None)
+    sn.add_argument("--gear", type=float, default=None)
+    sn.add_argument("--wheel", type=float, default=None)
+    sn.add_argument("--mass", type=float, default=None)
+    sn.add_argument("--current", type=float, default=None)
+    sn.add_argument("--target", type=float, default=None)
+    sn.add_argument("--json", action="store_true")
+    sn.set_defaults(func=cmd_sensitivity)
+
     f = sub.add_parser("fit", help="fit motor models to measured bench data")
     f.add_argument("--data", required=True, help="path to FPV-DB motors.json")
     f.add_argument("--out", default="results")

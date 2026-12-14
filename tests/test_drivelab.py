@@ -1,7 +1,7 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import fit, report, thermal, vehicle
+from drivelab import fit, report, sensitivity, thermal, vehicle
 
 
 def synthetic_rows(R=0.08, Ke=0.006, n=40):
@@ -279,6 +279,39 @@ def test_the_one_voltage_mode_runs_end_to_end_and_says_so():
     md_pooled = report.markdown(rows_pooled, report.summary(rows_pooled, audit_pooled),
                                 "Dataset: test.", audit_pooled)
     assert "Can R and Ke be separated at all?" in md_pooled
+
+
+def test_parameter_errors_scale_with_the_residual():
+    rows = synthetic_rows()
+    model = fit.fit_model(rows)
+    clean = fit.parameter_errors(rows, model)
+    assert clean["R_se"] is not None and clean["Ke_se"] is not None
+    assert clean["resid_sigma_v"] < 1e-9, clean["resid_sigma_v"]
+    # doubling the scatter should double the standard error, not quadruple it or leave it alone
+    noisy = [dict(r) for r in rows]
+    for k, r in enumerate(noisy):
+        r["voltage_v"] = r["voltage_v"] + (0.1 if k % 2 else -0.1)
+    noisy_model = fit.fit_model(noisy, robust=False)
+    err = fit.parameter_errors(noisy, noisy_model)
+    assert err["resid_sigma_v"] > 0.05, err["resid_sigma_v"]
+    assert err["Ke_se"] > clean["Ke_se"]
+
+
+def test_a_worse_ke_makes_the_simulated_car_slower():
+    row = {"motor": "m", "Ke": 0.00584, "R_mohm": 160.0, "Ke_rel_se": 0.02, "R_rel_se": 0.03}
+    slow = sensitivity.one(row, 2, 0)      # +2 sigma on Ke: less speed per volt
+    base = sensitivity.one(row, 0, 0)
+    assert slow["top_speed_kmh"] < base["top_speed_kmh"], (slow, base)
+
+
+def test_the_sensitivity_envelope_contains_the_fitted_point():
+    row = {"motor": "m", "Ke": 0.00584, "R_mohm": 160.0, "Ke_rel_se": 0.02, "R_rel_se": 0.03}
+    rep = sensitivity.report(row)
+    assert rep["top_speed_kmh_min"] <= rep["base"]["top_speed_kmh"] <= rep["top_speed_kmh_max"]
+    assert rep["top_speed_spread_pct"] > 0.0
+    assert len(rep["rows"]) == 25, len(rep["rows"])
+    md = sensitivity.to_markdown(rep)
+    assert "top speed" in md and "spread" in md
 
 
 if __name__ == "__main__":

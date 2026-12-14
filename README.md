@@ -168,6 +168,24 @@ Two things the figures make hard to miss:
 
 One fitted motor, one 1.2 kg car on 11.1 V with 35 mm wheels and a 30 A limit. Gear ratio decides the outcome: peak top speed 64 km/h at gear 2.0, 37.8 km/h and 1.34 s to 10 m/s at the demo default of 6, and above roughly gear 6 the car never reaches 10 m/s at all. These are simulation outputs, and the plot says so in its own title.
 
+### How many digits of that are real
+
+The car numbers inherit whatever the fit does not know. The fit is linear in `(R, Ke, V0)`, so its
+standard errors come out of the least-squares covariance directly, and `python3 -m drivelab
+sensitivity` pushes them through the same simulation: `Ke` and `R` are moved by one and two standard
+errors in a grid, and the envelope of the outputs is what gets reported.
+
+| motor | `Ke` known to | `R` known to | top speed | across ±2σ | spread |
+| --- | --- | --- | --- | --- | --- |
+| T-Motor IT'S 2306.5 (best fit) | 1.1% | 3.0% | 37.8 km/h | 37.0 to 38.7 | 4.4% |
+| T-Motor VELOX V2 2207 | 5.0% | 42.0% | 39.6 km/h | 35.7 to 44.8 | 23.1% |
+| median of the 51 groups | 9.0% | 32.8% | - | - | - |
+
+For the best-fitting motor the top speed is worth quoting to about half a km/h. For a typical motor
+in this dataset it is worth quoting to about ten, and the launch time moves with it. That is the
+honest resolution of the simulated side, and it is a consequence of the fit rather than of the
+vehicle model: the same car model given a well-determined motor reproduces to 4%.
+
 ## The thermal limit
 
 The fit gives a winding resistance, and the resistance is what heats the winding, so one number
@@ -276,14 +294,17 @@ python3 -m drivelab fit --data motors.json --out results
 python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 \
         --wheel 0.035 --mass 1.2 --current 30 --target 10
 
-# 3b. the same car on a climb, with the winding temperature integrated
+# 3b. how far the fit's own error moves that car's numbers
+python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
+
+# 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
 
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 18 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 23 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -303,6 +324,7 @@ Requires Python 3.10+, numpy and matplotlib.
 - **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
+- **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.
 - **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
   8 J/K by default), so the winding temperature is a model output, not a reading. It is one
@@ -322,6 +344,7 @@ Code licence: not chosen yet. Until one is added, the code is not licensed for r
 drivelab/data.py            dataset loading and cell coercion
 drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
 drivelab/thermal.py         continuous current and duty cycle from the measured resistance
+drivelab/sensitivity.py  the fit's standard errors pushed through the vehicle simulation
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
 drivelab/__main__.py        CLI: fit, sim

@@ -88,6 +88,34 @@ def physically_valid(model, r_min=1e-4, r_max=5.0):
     return True, "ok"
 
 
+def parameter_errors(rows, model):
+    """One-sigma standard errors of R and Ke from the fit's own residual, in the fit's units.
+
+    The fit is linear in (R, Ke, V0), so the covariance is the textbook sigma^2 (A^T A)^-1 with
+    sigma^2 estimated from the residual degrees of freedom. That is the honest scale for "how well do
+    these rows pin the parameters down", and it is what the vehicle sensitivity runs use: a motor
+    whose rows barely constrain Ke should not have its simulated top speed quoted to three digits.
+    """
+    A, b = _design(rows, bool(model.get("V0_v")))
+    sol = np.array([model["R_ohm"], model["Ke"]]
+                   + ([model["V0_v"]] if model.get("V0_v") else []), dtype=float)
+    resid = A @ sol - b
+    dof = max(1, len(b) - A.shape[1])
+    sigma2 = float(resid @ resid) / dof
+    try:
+        cov = sigma2 * np.linalg.inv(A.T @ A)
+    except np.linalg.LinAlgError:
+        return {"R_se": None, "Ke_se": None, "V0_se": None, "resid_sigma_v": math.sqrt(sigma2),
+                "dof": dof, "note": "design matrix is singular"}
+    out = {"R_se": float(math.sqrt(max(cov[0, 0], 0.0))),
+           "Ke_se": float(math.sqrt(max(cov[1, 1], 0.0))),
+           "V0_se": float(math.sqrt(max(cov[2, 2], 0.0))) if A.shape[1] > 2 else None,
+           "resid_sigma_v": math.sqrt(sigma2), "dof": dof}
+    out["R_rel_se"] = out["R_se"] / model["R_ohm"] if model["R_ohm"] else None
+    out["Ke_rel_se"] = out["Ke_se"] / model["Ke"] if model["Ke"] else None
+    return out
+
+
 def predict(model, row):
     """Predict speed from current and current from speed at this row's operating point."""
     w = row["rpm"] * 2 * math.pi / 60.0

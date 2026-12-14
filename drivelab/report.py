@@ -108,6 +108,7 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
         sp = fit.score_split(best["model"], train, test)
         resid = fit.residuals(best["model"], rows)
         cond = fit.conditioning(train)
+        perr = fit.parameter_errors(train, best["model"])
         pooled_inside.extend(sp["inside_errors"])
         pooled_outside.extend(sp["outside_errors"])
         rows_out.append({
@@ -134,6 +135,9 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             "n_inside": sp["n_inside"],
             "n_outside": sp["n_outside"],
             "with_offset": best["with_offset"],
+            "R_rel_se": perr["R_rel_se"],
+            "Ke_rel_se": perr["Ke_rel_se"],
+            "resid_sigma_mv": None if perr["resid_sigma_v"] is None else perr["resid_sigma_v"] * 1000.0,
             "n_props_train": cond["n_props"],
             "n_voltages_train": cond["n_voltages"],
             "v_min": cond["v_min"],
