@@ -241,31 +241,44 @@ def test_dominant_voltage_rows_keeps_the_common_voltage():
     assert dropped_tie == 1 and {r["voltage_v"] for r in kept_tie} == {12.0}, kept_tie
 
 
-def test_fit_dataset_records_the_one_voltage_switch():
-    # the audit has to say which mode produced the numbers, or the report cannot be compared
-    import json
-    import tempfile
+def _tiny_dataset():
+    """Three propellers, one motor, two battery voltages: enough for the whole pipeline to run."""
     motor = {"brand": "T", "model": "M", "slug": "t-m",
              "specs": {"kv_options": [1600], "thrust_table": []}}
-    for prop in ("p1", "p2"):
-        for k in range(6):
+    # each propeller loads the motor differently at the same speed, which is what lets R and Ke be
+    # separated inside one battery voltage
+    for n, prop in enumerate(("p1", "p2", "p3")):
+        for k in range(5):
             motor["specs"]["thrust_table"].append({
                 "prop_key": prop, "kv": 1600, "throttle": 30.0 + 10 * k, "voltage_v": 12.0,
-                "current_a": 1.0 + 0.4 * k, "rpm": 3000.0 + 2500 * k, "thrust_g": 100.0})
-    motor["specs"]["thrust_table"].append({
-        "prop_key": "p1", "kv": 1600, "throttle": 40.0, "voltage_v": 16.0,
-        "current_a": 3.0, "rpm": 9000.0, "thrust_g": 150.0})
+                "current_a": 1.0 + 0.9 * n + 0.4 * k + 0.05 * k * k,
+                "rpm": 3000.0 + 2500 * k + 400.0 * n, "thrust_g": 100.0})
+    for prop in ("p1", "p2"):
+        motor["specs"]["thrust_table"].append({
+            "prop_key": prop, "kv": 1600, "throttle": 40.0, "voltage_v": 16.0,
+            "current_a": 3.0, "rpm": 9000.0, "thrust_g": 150.0})
+    return {"generated": "test", "count": 1, "license": "CC BY 4.0", "items": [motor]}
+
+
+def test_the_one_voltage_mode_runs_end_to_end_and_says_so():
+    import json
+    import tempfile
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
-        json.dump({"generated": "test", "count": 1, "license": "CC BY 4.0",
-                   "items": [motor]}, fh)
+        json.dump(_tiny_dataset(), fh)
         path = fh.name
     rows_pooled, audit_pooled = report.fit_dataset(path, min_rows=8, min_props=2)
     rows_one, audit_one = report.fit_dataset(path, min_rows=8, min_props=2, one_voltage=True)
-    assert audit_pooled["one_voltage"] is False and audit_pooled["rows_dropped_for_voltage"] == 0
-    assert audit_one["one_voltage"] is True and audit_one["rows_dropped_for_voltage"] == 1
-    # both modes run end to end on the same tiny dataset; the audit is what makes them comparable
-    assert isinstance(rows_pooled, list) and isinstance(rows_one, list)
     os.unlink(path)
+    assert audit_pooled["one_voltage"] is False and audit_pooled["rows_dropped_for_voltage"] == 0
+    assert audit_one["one_voltage"] is True and audit_one["rows_dropped_for_voltage"] == 2
+    assert len(rows_pooled) == len(rows_one) == 1, (len(rows_pooled), len(rows_one))
+    # the report has to render in the mode where every group ends up with a single voltage: there
+    # is no multi-voltage group left to compare against, and that used to raise on a None format
+    md = report.markdown(rows_one, report.summary(rows_one, audit_one), "Dataset: test.", audit_one)
+    assert "Every scored group in this run was measured at a single battery voltage" in md, md[-600:]
+    md_pooled = report.markdown(rows_pooled, report.summary(rows_pooled, audit_pooled),
+                                "Dataset: test.", audit_pooled)
+    assert "Can R and Ke be separated at all?" in md_pooled
 
 
 if __name__ == "__main__":

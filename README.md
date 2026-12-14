@@ -141,6 +141,20 @@ other side. The practical reading for anyone using this tool on their own data: 
 battery voltage, or expect the error to be the dataset's disagreement with itself rather than your
 motor's parameters.
 
+That advice has a price, so the tool measures it rather than only recommending it. `python3 -m
+drivelab fit --one-voltage` keeps, for each motor, only the battery voltage most of its rows were
+measured at, and drops the rest:
+
+| | groups scored | median held-out error | p90 | worst | rows used |
+| --- | --- | --- | --- | --- | --- |
+| pooled across voltages | 51 | 10.8% | 33.0% | 184.9% | all of them |
+| one voltage a group | 21 | 5.4% | 32.3% | 228.4% | 2,862 dropped |
+
+The median halves and the tail does not move, because 30 of the 51 motors no longer have enough rows
+left to be fitted and scored at all. One voltage buys a cleaner model of fewer motors; pooling buys
+coverage at the cost of a worse typical fit. Neither is wrong, and which one you want depends on
+whether you need *this* motor or *a* motor.
+
 Two things the figures make hard to miss:
 
 - **The printed Kv is marketing copy, the bench row is the measurement.** The fitted Kv lands within 40% of the printed label for most motors, but 7 of 51 miss by more than that, and the median fitted-to-labelled ratio is 0.92. Fits are kept when they disagree with the label, because the label is not evidence.

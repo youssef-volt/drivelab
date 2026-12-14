@@ -263,21 +263,37 @@ def markdown(rows, summ, dataset_note, audit=None):
                 summ["median_resid_rms_mv"], summ["median_resid_rms_mv_good"], summ["n_good"],
                 summ["median_resid_rms_mv_bad"], summ["n_bad"]))
     if summ.get("median_cond_2x2") is not None:
-        lines.append(
-            "Can R and Ke be separated at all? The two regressors are the measured current and the "
-            "speed, and they rise together with throttle, so the split rests on the part of the "
-            "spread that is not proportional. Over the scored groups the two are correlated at a "
-            "median of %.3f and the scaled design matrix has a median condition number of %.1f, "
-            "which is not the problem: the error does not track it. What it does track is how widely "
-            "the pooled battery voltages differ. The %d groups whose rows were all measured at one "
-            "voltage have a median held-out error of %.1f%%; the %d that pool several voltages have "
-            "%.1f%%, and the rank correlation between error and the voltage ratio v_max/v_min is "
-            "%.2f. Pooling rows taken at different battery voltages is where this model stops "
-            "being one model, which is the same thing the residuals say from the other side.\n" % (
-                summ["median_corr_i_w"], summ["median_cond_2x2"], summ["single_voltage_groups"],
-                summ["median_err_single_voltage_pct"], summ["multi_voltage_groups"],
-                summ["median_err_multi_voltage_pct"], summ["rank_corr_err_v_ratio"] or 0.0))
-    if summ.get("median_err_inside_pct") is not None and summ.get("heldout_rows_inside"):
+        n_single = summ["single_voltage_groups"] or 0
+        n_multi = summ["multi_voltage_groups"] or 0
+        head = ("Can R and Ke be separated at all? The two regressors are the measured current and the "
+                "speed, and they rise together with throttle, so the split rests on the part of the "
+                "spread that is not proportional. Over the scored groups the two are correlated at a "
+                "median of %.3f and the scaled design matrix has a median condition number of %.1f, "
+                "which is not the problem: the error does not track it. " % (
+                    summ["median_corr_i_w"], summ["median_cond_2x2"]))
+        rank = summ.get("rank_corr_err_v_ratio")
+        if n_single and n_multi:
+            tail = ("What it does track is how widely the pooled battery voltages differ. The %d groups "
+                    "whose rows were all measured at one voltage have a median held-out error of "
+                    "%.1f%%; the %d that pool several voltages have %.1f%%, and the rank correlation "
+                    "between error and the voltage ratio v_max/v_min is %.2f. Pooling rows taken at "
+                    "different battery voltages is where this model stops being one model, which is "
+                    "the same thing the residuals say from the other side." % (
+                        n_single, summ["median_err_single_voltage_pct"] or 0.0, n_multi,
+                        summ["median_err_multi_voltage_pct"] or 0.0, rank or 0.0))
+        elif n_multi:
+            tail = ("Every scored group in this run pools several battery voltages (%d of them), so "
+                    "there is no single-voltage half to compare against; the rank correlation between "
+                    "error and v_max/v_min is %s." % (
+                        n_multi, "not defined on one group" if rank is None else "%.2f" % rank))
+        else:
+            tail = ("Every scored group in this run was measured at a single battery voltage (%d of "
+                    "them), so there is nothing to compare the pooling against: that is what "
+                    "`--one-voltage` does by construction." % n_single)
+        lines.append(head + tail + "\n")
+    if (summ.get("median_err_inside_pct") is not None and summ.get("heldout_rows_inside")
+            and summ.get("median_err_outside_pct") is not None
+            and summ.get("pooled_err_outside_pct") is not None):
         lines.append(
             "Held-out rows split by whether they sit inside the range the model was fitted on "
             "(current and speed both): %d rows inside, pooled median speed error %.1f%%; %d rows "
@@ -286,6 +302,12 @@ def markdown(rows, summ, dataset_note, audit=None):
                 summ["heldout_rows_inside"], summ["pooled_err_inside_pct"],
                 summ["heldout_rows_outside"], summ["pooled_err_outside_pct"],
                 summ["median_err_inside_pct"], summ["median_err_outside_pct"]))
+    elif summ.get("median_err_inside_pct") is not None:
+        lines.append(
+            "Held-out rows split by whether they sit inside the range the model was fitted on: %d "
+            "rows inside, pooled median speed error %.1f%%, and no held-out row outside it, so the "
+            "extrapolation half of this comparison has nothing to report on this run.\n" % (
+                summ["heldout_rows_inside"], summ["pooled_err_inside_pct"] or 0.0))
     lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |")
     lines.append("|---|---|---|---|---|---|---|---|")
     seen = set()
