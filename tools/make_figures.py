@@ -12,6 +12,7 @@ Outputs:
     results/error_landscape.png labelled vs fitted Kv, and error vs amount of bench data
     results/gear_map.png        simulated gear-ratio sweep
     results/gear_sweep.gif      animated gear sweep, dark to match the demo page
+    results/thermal_derating.png  continuous current against the assumed thermal path
 
 Run: python3 tools/make_figures.py
 """
@@ -28,7 +29,7 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from drivelab import vehicle
+from drivelab import thermal, vehicle
 
 INK = "#0d1117"
 SLATE = "#57606a"
@@ -346,8 +347,50 @@ def fig_gear_gif():
     print("wrote", out, os.path.getsize(out), "bytes")
 
 
+def fig_thermal():
+    """What the assumed thermal path is worth: the answer moves a lot with it."""
+    with open(os.path.join(ROOT, "results", "fit_results.json")) as fh:
+        rows = json.load(fh)["rows"]
+    picks = rows[:3]
+    rth = np.linspace(0.4, 5.0, 80)
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.1))
+
+    for r, colour in zip(picks, (TEAL, ACCENT, AMBER)):
+        R = r["R_mohm"] / 1000.0
+        cur = [thermal.continuous_current(R, x) for x in rth]
+        ax[0].plot(rth, cur, lw=2.2, color=colour, label=short(r["motor"], 26))
+        ax[0].plot([2.0], [thermal.continuous_current(R, 2.0)], "o", color=colour, ms=6)
+    ax[0].axvline(2.0, color=SLATE, lw=1, ls=":")
+    ax[0].text(2.06, ax[0].get_ylim()[1] * 0.96, "assumed 2 K/W", fontsize=9, color=SLATE, va="top")
+    ax[0].set_xlabel("thermal resistance (K/W)")
+    ax[0].set_ylabel("continuous current (A)")
+    ax[0].set_title("One assumed number moves the whole answer")
+    ax[0].legend(fontsize=8.5, frameon=False)
+
+    mult = np.linspace(1.0, 4.0, 120)
+    ax[1].plot(mult, [thermal.duty_cycle(m, 1.0) for m in mult], lw=2.4, color=TEAL)
+    ax[1].set_xlabel("peak current as a multiple of the continuous limit")
+    ax[1].set_ylabel("fraction of the time allowed")
+    ax[1].set_title("Average heating: duty falls with the square of the peak")
+    for m in (2.0, 3.0):
+        ax[1].plot([m], [thermal.duty_cycle(m, 1.0)], "o", color=ACCENT, ms=6)
+        ax[1].text(m + 0.08, thermal.duty_cycle(m, 1.0) + 0.03,
+                   "%.0f%% at %.0fx" % (100 * thermal.duty_cycle(m, 1.0), m),
+                   fontsize=9, color=ACCENT)
+    ax[1].set_ylim(0, 1.05)
+    ax[1].grid(True, color=GRID, lw=0.8)
+    ax[0].grid(True, color=GRID, lw=0.8)
+
+    fig.tight_layout()
+    out = os.path.join(ROOT, "results", "thermal_derating.png")
+    fig.savefig(out, dpi=140, bbox_inches="tight")
+    plt.close(fig)
+    print("wrote", out)
+
+
 if __name__ == "__main__":
     fig_validation()
     fig_landscape()
     fig_gear_map()
     fig_gear_gif()
+    fig_thermal()

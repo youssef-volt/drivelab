@@ -141,6 +141,16 @@ degree and the winding that reaches the limit has the resistance it has at that 
 duty column is the average-heating rule: a peak twice the continuous current is allowed for a
 quarter of the time.
 
+<p align="center">
+  <img src="results/thermal_derating.png" alt="left: continuous current against the assumed thermal resistance for the three best-fitting motors; right: the duty cycle falling with the square of the peak current" width="880">
+</p>
+
+<p align="center">
+  <sub>Left: the assumed thermal resistance is the whole answer. At 2 K/W the best-fitting motor
+  holds 17 A; at 1 K/W it holds 24 A and at 4 K/W only 12 A, from the same measured resistance.
+  Right: the duty rule that follows from average heating.</sub>
+</p>
+
 Two things this does not know. It has no idea how the motor is mounted, so the assumed thermal
 path is the weakest number in the table. And it says nothing about the driver, which has its own
 limit and usually a lower one.
