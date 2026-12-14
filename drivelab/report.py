@@ -6,6 +6,21 @@ import numpy as np
 from . import data, fit
 
 
+def dominant_voltage_rows(rows):
+    """Keep the rows at the battery voltage most of the group was measured at.
+
+    The pooling analysis says a spread of battery voltages is what one lumped model cannot span, so
+    this is the flag that follows that advice. Returns the kept rows and how many were dropped.
+    """
+    counts = {}
+    for r in rows:
+        v = round(r["voltage_v"], 3)
+        counts[v] = counts.get(v, 0) + 1
+    keep = max(counts, key=lambda v: (counts[v], -v))
+    kept = [r for r in rows if round(r["voltage_v"], 3) == keep]
+    return kept, len(rows) - len(kept)
+
+
 def rank_corr(a, b):
     """Spearman rank correlation, so a handful of 100%+ errors cannot set the number."""
     if len(a) < 3:
@@ -27,12 +42,14 @@ def rank_corr(a, b):
     return (cov / (sa * sb)) if sa and sb else None
 
 
-def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=10.0):
+def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=10.0,
+                one_voltage=False):
     doc = data.load_motors(path)
     pooled_inside, pooled_outside = [], []
     rows_out = []
     skipped = {"too_few_rows": 0, "too_few_props": 0, "too_few_test_rows": 0,
                "non_physical": 0, "no_identifiable_fit": 0}
+    dropped_for_voltage = 0
     excluded = []
     considered = 0
     for motor in doc["items"]:
@@ -45,6 +62,12 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
         if len(rows) < min_rows:
             skipped["too_few_rows"] += 1
             continue
+        if one_voltage:
+            rows, dropped = dominant_voltage_rows(rows)
+            dropped_for_voltage += dropped
+            if len(rows) < min_rows:
+                skipped["too_few_rows"] += 1
+                continue
         props = sorted({r["prop"] for r in rows})
         if len(props) < min_props:
             skipped["too_few_props"] += 1
@@ -125,6 +148,8 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
     conds = [r["cond_2x2"] for r in rows_out if r["cond_2x2"] is not None]
     corrs = [r["corr_i_w"] for r in rows_out if r["corr_i_w"] is not None]
     return rows_out, {"considered": considered, "scored": len(rows_out),
+                      "one_voltage": bool(one_voltage),
+                      "rows_dropped_for_voltage": dropped_for_voltage,
                       "single_voltage_groups": len(single_voltage),
                       "multi_voltage_groups": len(multi_voltage),
                       "median_err_single_voltage_pct": (statistics.median(

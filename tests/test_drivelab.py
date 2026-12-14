@@ -226,6 +226,48 @@ def test_rank_correlation_is_scale_free():
     assert report.rank_corr([1.0, 2.0], [1.0, 2.0]) is None
 
 
+def test_dominant_voltage_rows_keeps_the_common_voltage():
+    rows = ([{"prop": "a", "voltage_v": 12.0, "current_a": 1.0 + k, "rpm": 1000.0 * k,
+              "throttle": 50.0, "kv": 1600, "thrust_g": None} for k in range(5)]
+            + [{"prop": "b", "voltage_v": 16.0, "current_a": 2.0, "rpm": 2000.0,
+                "throttle": 40.0, "kv": 1600, "thrust_g": None} for _ in range(2)])
+    kept, dropped = report.dominant_voltage_rows(rows)
+    assert dropped == 2 and len(kept) == 5, (dropped, len(kept))
+    assert {r["voltage_v"] for r in kept} == {12.0}
+    # a tie goes to the lower voltage, so the choice is deterministic rather than dict-ordered
+    tie = [{"prop": "a", "voltage_v": v, "current_a": 1.0, "rpm": 1000.0, "throttle": 50.0,
+            "kv": 1600, "thrust_g": None} for v in (16.0, 12.0)]
+    kept_tie, dropped_tie = report.dominant_voltage_rows(tie)
+    assert dropped_tie == 1 and {r["voltage_v"] for r in kept_tie} == {12.0}, kept_tie
+
+
+def test_fit_dataset_records_the_one_voltage_switch():
+    # the audit has to say which mode produced the numbers, or the report cannot be compared
+    import json
+    import tempfile
+    motor = {"brand": "T", "model": "M", "slug": "t-m",
+             "specs": {"kv_options": [1600], "thrust_table": []}}
+    for prop in ("p1", "p2"):
+        for k in range(6):
+            motor["specs"]["thrust_table"].append({
+                "prop_key": prop, "kv": 1600, "throttle": 30.0 + 10 * k, "voltage_v": 12.0,
+                "current_a": 1.0 + 0.4 * k, "rpm": 3000.0 + 2500 * k, "thrust_g": 100.0})
+    motor["specs"]["thrust_table"].append({
+        "prop_key": "p1", "kv": 1600, "throttle": 40.0, "voltage_v": 16.0,
+        "current_a": 3.0, "rpm": 9000.0, "thrust_g": 150.0})
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump({"generated": "test", "count": 1, "license": "CC BY 4.0",
+                   "items": [motor]}, fh)
+        path = fh.name
+    rows_pooled, audit_pooled = report.fit_dataset(path, min_rows=8, min_props=2)
+    rows_one, audit_one = report.fit_dataset(path, min_rows=8, min_props=2, one_voltage=True)
+    assert audit_pooled["one_voltage"] is False and audit_pooled["rows_dropped_for_voltage"] == 0
+    assert audit_one["one_voltage"] is True and audit_one["rows_dropped_for_voltage"] == 1
+    # both modes run end to end on the same tiny dataset; the audit is what makes them comparable
+    assert isinstance(rows_pooled, list) and isinstance(rows_one, list)
+    os.unlink(path)
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

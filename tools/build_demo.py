@@ -106,7 +106,7 @@ doc = f"""<!doctype html>
 <table><tr><th>motor</th><th>kv label</th><th>R mOhm</th><th>fitted Kv</th><th>speed err</th><th>current err</th><th>rows train/test</th></tr>
 {table_rows}
 </table>
-<p class="note">Data: FPV-DB open dataset, CC BY 4.0, https://fpv-db.com. The bench data is propellers, not wheels: the default motor is the best-fitting one, not a validated car motor. Code licence not chosen yet.</p>
+<p class="note">Data: FPV-DB open dataset, CC BY 4.0, https://fpv-db.com. The bench data is propellers, not wheels: the fitted resistance and back-EMF constant transfer to a wheel because the voltage equation does not contain the load, but the accuracy beside each motor was measured at propeller operating points, so the default motor is the best-fitting one and not a validated car motor. Code licence not chosen yet.</p>
 </div>
 <script>
 const MOTORS = {json.dumps(motors)};

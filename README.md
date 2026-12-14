@@ -281,7 +281,11 @@ Requires Python 3.10+, numpy and matplotlib.
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses, no battery sag. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
-- **One load family.** The bench rows are propellers. A wheel and a gearbox load a motor differently, so a good propeller fit is not proof of a good car prediction.
+- **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
+  does not contain the load at all, so the parameters themselves transfer; what does not transfer is
+  the validation, because every held-out error here is measured at propeller operating points - high
+  current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
+  somewhere else in that plane, and nothing in this repository measures a car.
 - **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.

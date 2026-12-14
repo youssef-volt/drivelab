@@ -32,6 +32,8 @@
  "audit": {
   "considered": 76,
   "scored": 51,
+  "one_voltage": false,
+  "rows_dropped_for_voltage": 0,
   "single_voltage_groups": 8,
   "multi_voltage_groups": 43,
   "median_err_single_voltage_pct": 2.637363808425224,

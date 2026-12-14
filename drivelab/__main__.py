@@ -7,7 +7,7 @@ from . import data, fit, report, thermal, vehicle
 
 
 def cmd_fit(args):
-    rows, audit = report.fit_dataset(args.data)
+    rows, audit = report.fit_dataset(args.data, one_voltage=args.one_voltage)
     summ = report.summary(rows, audit)
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "fit_results.json"), "w") as fh:
@@ -145,6 +145,9 @@ def main():
     f = sub.add_parser("fit", help="fit motor models to measured bench data")
     f.add_argument("--data", required=True, help="path to FPV-DB motors.json")
     f.add_argument("--out", default="results")
+    f.add_argument("--one-voltage", action="store_true",
+                   help="keep only the dominant battery voltage in each group, the pooling "
+                        "analysis says a spread of voltages is what one lumped model cannot span")
     f.set_defaults(func=cmd_fit)
     s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
     s.add_argument("--fit", default="results/fit_results.json")
