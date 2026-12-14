@@ -3,7 +3,7 @@ import argparse, json, os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from . import data, fit, report, vehicle
+from . import data, fit, report, thermal, vehicle
 
 
 def cmd_fit(args):
@@ -71,6 +71,24 @@ def cmd_sim(args):
     print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
 
 
+def cmd_thermal(args):
+    """The current a winding can hold, from the measured resistance and an assumed thermal path."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    table = thermal.table(rows, rth_k_per_w=args.rth, t_amb_c=args.ambient,
+                          t_max_c=args.tmax, top=args.top, peak_a=args.peak)
+    print(thermal.to_markdown(table, args.rth, args.ambient, args.tmax, peak_a=args.peak))
+    tau = thermal.thermal_time_constant(args.rth, args.cth)
+    print("")
+    print("Thermal time constant %.1f s (%.1f K/W into %.1f J/K), so a short burst heats "
+          "much less than the steady state above." % (tau, args.rth, args.cth))
+    print("Resistance is measured; the thermal path is assumed. Copper gains 0.4%% per degree, "
+          "so the hot column is the self-consistent one.")
+    if args.json:
+        print(json.dumps(table, indent=1))
+    return table
+
+
 def main():
     p = argparse.ArgumentParser(prog="drivelab")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -89,6 +107,18 @@ def main():
     s.add_argument("--target", type=float, default=20.0)
     s.add_argument("--out", default="results")
     s.set_defaults(func=cmd_sim)
+    t = sub.add_parser("thermal", help="continuous current and duty cycle from the fitted resistance")
+    t.add_argument("--fit", default="results/fit_results.json")
+    t.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W,
+                   help="thermal resistance, K/W (assumed, not measured)")
+    t.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K,
+                   help="thermal capacitance, J/K (assumed)")
+    t.add_argument("--ambient", type=float, default=thermal.DEFAULT_T_AMB_C)
+    t.add_argument("--tmax", type=float, default=thermal.DEFAULT_T_MAX_C)
+    t.add_argument("--top", type=int, default=8)
+    t.add_argument("--peak", type=float, default=None, help="peak current to compute a duty cycle for")
+    t.add_argument("--json", action="store_true")
+    t.set_defaults(func=cmd_thermal)
     args = p.parse_args()
     args.func(args)
 

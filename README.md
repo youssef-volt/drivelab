@@ -107,6 +107,44 @@ Two things the figures make hard to miss:
 
 One fitted motor, one 1.2 kg car on 11.1 V with 35 mm wheels and a 30 A limit. Gear ratio decides the outcome: peak top speed 64 km/h at gear 2.0, 37.8 km/h and 1.34 s to 10 m/s at the demo default of 6, and above roughly gear 6 the car never reaches 10 m/s at all. These are simulation outputs, and the plot says so in its own title.
 
+## The thermal limit
+
+The fit gives a winding resistance, and the resistance is what heats the winding, so one number
+the rest of the tool cannot give falls out of it: how much current a motor can hold forever.
+
+```
+I_cont = sqrt((T_max - T_amb) / (R * R_th))
+```
+
+```bash
+python3 -m drivelab thermal --peak 30
+```
+
+```
+Winding 25 to 120 C, thermal resistance 2.0 K/W (assumed), resistance measured.
+
+| motor | R (mOhm) | fit error | continuous, cold R | continuous, hot R | duty at 30 A |
+| --- | --- | --- | --- | --- | --- |
+| T-Motor IT'S 2306.5 | 160.3 | 0.6% | 17.2 A | 14.7 A | 33% |
+| T-Motor IT'S 2208 | 147.9 | 0.7% | 17.9 A | 15.3 A | 36% |
+| VCI HOBBY 2207 LT - (Fire) | 172.4 | 0.9% | 16.6 A | 14.2 A | 31% |
+| VCI HOBBY Yuki Savage 2207 | 133.9 | 1.1% | 18.8 A | 16.1 A | 39% |
+| T-Motor F1203 | 512.2 | 1.6% | 9.6 A | 8.2 A | 10% |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | 54.8 | 1.6% | 29.4 A | 25.1 A | 96% |
+```
+
+The resistance column is measured, on a propeller, at the temperatures the bench ran at. The
+thermal resistance and capacitance are **assumed**: 2 K/W and 8 J/K, which is a small outrunner
+bolted to a plate, not something this repository measured. Change them with `--rth` and `--cth`
+and the table moves. The hot column is the self-consistent one, since copper gains about 0.4% per
+degree and the winding that reaches the limit has the resistance it has at that temperature. The
+duty column is the average-heating rule: a peak twice the continuous current is allowed for a
+quarter of the time.
+
+Two things this does not know. It has no idea how the motor is mounted, so the assumed thermal
+path is the weakest number in the table. And it says nothing about the driver, which has its own
+limit and usually a lower one.
+
 ## Reproduce it
 
 ```bash
@@ -139,7 +177,11 @@ Requires Python 3.10+, numpy and matplotlib.
 - **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
-- **No thermal model.** Heating and derating are not simulated.
+- **The thermal path is assumed.** The continuous-current table uses the measured resistance but a
+  thermal resistance and capacitance nobody measured here (2 K/W, 8 J/K by default). It is one
+  lump, not a winding-to-case-to-mount model, and the vehicle simulation does not apply the limit
+  it produces: a run that asks for 30 A for a minute is still simulated as if the winding were
+  cold.
 
 ## Data and licence
 
@@ -152,6 +194,7 @@ Code licence: not chosen yet. Until one is added, the code is not licensed for r
 ```
 drivelab/data.py            dataset loading and cell coercion
 drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
+drivelab/thermal.py         continuous current and duty cycle from the measured resistance
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
 drivelab/__main__.py        CLI: fit, sim

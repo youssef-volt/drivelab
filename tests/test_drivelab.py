@@ -57,10 +57,30 @@ def test_vehicle_is_physically_sane():
     assert res["note"].startswith("simulation only")
 
 
+def test_thermal_limits_scale_the_right_way():
+    from drivelab import thermal
+    low = thermal.continuous_current(0.05)
+    high = thermal.continuous_current(0.20)
+    assert low > high, (low, high)
+    # a quarter of the resistance carries twice the current for the same heat
+    assert abs(thermal.continuous_current(0.05) / thermal.continuous_current(0.20) - 2.0) < 1e-9
+    # the hot column is lower than the cold one, because copper gains resistance with heat
+    assert thermal.continuous_current(0.1, hot=True) < thermal.continuous_current(0.1)
+    # duty cycle: twice the continuous current may run a quarter of the time
+    assert abs(thermal.duty_cycle(20.0, 10.0) - 0.25) < 1e-12
+    assert thermal.duty_cycle(5.0, 10.0) == 1.0
+    # the first-order rise reaches 63% of the steady state at one time constant
+    tau = thermal.thermal_time_constant(2.0, 8.0)
+    steady = thermal.temperature_rise(10.0, 0.1, 2.0, 8.0, t_s=1e6)
+    at_tau = thermal.temperature_rise(10.0, 0.1, 2.0, 8.0, t_s=tau)
+    assert abs(at_tau / steady - (1 - math.exp(-1))) < 1e-9
+
+
 if __name__ == "__main__":
     test_fit_recovers_constants()
     test_split_is_by_prop()
     test_physically_valid_rejects_nonsense()
     test_label_mismatch_is_not_an_exclusion()
     test_vehicle_is_physically_sane()
+    test_thermal_limits_scale_the_right_way()
     print("all tests passed")
