@@ -375,6 +375,49 @@ rating for minutes, which is why the same motor is fine on one road and not on a
   the measured one.</sub>
 </p>
 
+### And the drive obeys it
+
+Reporting the crossing is a warning; a drive acts on it. `--foldback` holds the current at the
+continuous rating once the winding reaches the limit, so the run cannot end up somewhere no real
+drive would go:
+
+```bash
+python3 -m drivelab sim --thermal --foldback --current 30 --grade 30 --mass 6 --t-end 120
+```
+
+```
+Winding starts at 25 C, thermal resistance 2.0 K/W and 8.0 J/K assumed, limit 120 C.
+Continuous current for this motor (hot resistance): 14.7 A. The run asks for 30.0 A.
+The winding passes 120 C at 48.6 s and ends at 120.0 C. That is a model output from an assumed thermal path, not a measurement.
+Fold-back engages at 48.6 s: the drive holds 14.7 A, the continuous rating, instead of the 30.0 A asked for.
+Peak speed 12.6 km/h, final 0.0 km/h, i.e. it slides back to a stop. Without fold-back the same run ends at 10.6 km/h with the winding at 130.3 C.
+```
+
+That last line is the point. The unfolded run reports a car climbing a 30% grade at 10.6 km/h while
+its winding sits at 130 C and still rising, and on a 40% grade it reports 4.6 km/h at 242 C. Neither
+is a state a car reaches. The folded run holds the winding at the limit and the car slides back down
+the hill instead, which is what the motor can actually do:
+
+| road grade | without fold-back: top speed | winding after 120 s | with fold-back: peak speed | with fold-back: at 120 s | winding peak |
+| --- | --- | --- | --- | --- | --- |
+| 10% | 17.1 km/h | 39.2 C | 17.1 km/h | 17.1 km/h | 39.2 C |
+| 20% | 14.4 km/h | 70.3 C | 14.8 km/h | 14.4 km/h | 70.3 C |
+| 25% | 12.7 km/h | 95.8 C | 13.7 km/h | 12.7 km/h | 95.8 C |
+| 30% | 10.6 km/h | 130.3 C | 12.6 km/h | 0.0 km/h, stalled | 120.0 C |
+| 40% | 4.6 km/h | 242.2 C | 10.4 km/h | 0.0 km/h, stalled | 120.0 C |
+
+Below 25% the two columns are identical, because the winding never binds: the grade is the only
+thing limiting the car. At 30% the clamp of 14.7 A is just under the 15.3 A that climb needs, so the
+car peaks at 12.6 km/h and then loses speed until it stops. The 40% row is the same story sooner.
+The clamp current is the continuous rating at the hot resistance, which is the current that holds
+that temperature by construction, so the folded winding settles at the limit rather than
+oscillating around it.
+
+This is a first-order stand-in for protection, not a model of one. A real controller integrates the
+measured temperature, has hysteresis and a fold-back ramp, and usually derates the driver as well as
+the motor. What this gets right is the direction: a run that asks for more current than the winding
+can hold does not produce a car that keeps climbing.
+
 ## Reproduce it
 
 ```bash
@@ -394,6 +437,7 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 # 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
+#    add --foldback to see the drive hold the continuous rating instead of outrunning the winding
 
 # 3d. the gear question backwards: which ratios reach a target speed
 python3 -m drivelab gear --target 30 40 50
@@ -404,7 +448,7 @@ python3 -m drivelab audit --fit results/fit_results.json
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 37 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 40 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -429,8 +473,9 @@ Requires Python 3.10+, numpy and matplotlib.
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
   8 J/K by default), so the winding temperature is a model output, not a reading. It is one
   lump, not a winding-to-case-to-mount model. The simulation reports when the winding passes the
-  limit, it does not stop the run or derate the drive at that point: it is a warning, not a
-  controller.
+  limit, and with `--foldback` it derates to the continuous rating there, but that derating is one
+  clamp on the current with no integrator, no hysteresis and no ramp: it is a stand-in for a
+  protection loop, not one.
 
 ## Data and licence
 

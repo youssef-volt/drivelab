@@ -3,6 +3,8 @@
  "result": {
   "simulated_top_speed_mps": 2.9973997867219007,
   "simulated_top_speed_kmh": 10.790639232198842,
+  "peak_speed_kmh": 12.578254788488355,
+  "stalled": false,
   "simulated_0_to_target_s": null,
   "target_speed_mps": 20.0,
   "current_at_top_speed_a": 15.259285096517146,
@@ -4234,6 +4236,9 @@
   "overheat_at_s": 48.60699999997742,
   "resistance_hot_ohm": 0.22283503386896217,
   "continuous_current_a": 14.687759640853594,
-  "thermal_note": "winding temperature is a model output from an assumed thermal path, not a measurement"
+  "thermal_note": "winding temperature is a model output from an assumed thermal path, not a measurement",
+  "foldback": false,
+  "current_after_foldback_a": null,
+  "foldback_at_s": null
  }
 }

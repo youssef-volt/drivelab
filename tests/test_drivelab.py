@@ -501,6 +501,56 @@ def test_a_higher_target_narrows_the_interval():
     assert "gear ratio between" in md and "fastest this car goes" in md
 
 
+def test_foldback_holds_the_winding_at_the_limit():
+    # 30% grade, 6 kg, a 30 A limit against a 14.7 A continuous rating: the winding reaches the
+    # limit either way, and only fold-back keeps it there instead of running past it
+    m = {"Ke": 0.00584, "R_ohm": 0.160}
+    kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=6.0,
+              current_limit_a=30.0, t_end=120.0, grade_pct=30.0,
+              thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0})
+    plain = vehicle.simulate(m, **kw)
+    held = vehicle.simulate(m, **kw, foldback=True)
+    assert plain["winding_temp_c_max"] > 125.0, plain["winding_temp_c_max"]
+    assert held["foldback_at_s"] is not None, held["foldback_at_s"]
+    assert abs(held["foldback_at_s"] - plain["overheat_at_s"]) < 0.05, (
+        held["foldback_at_s"], plain["overheat_at_s"])
+    # the clamp is applied at the step after the crossing, so the peak is one step above the limit
+    assert held["winding_temp_c_max"] <= 120.0 + 0.01, held["winding_temp_c_max"]
+    assert abs(held["current_after_foldback_a"] - held["continuous_current_a"]) < 1e-9
+    assert held["current_at_top_speed_a"] <= held["continuous_current_a"] + 1e-9
+
+
+def test_foldback_changes_the_answer_when_it_binds():
+    # the same motor and hill: unfolded it "climbs" at 10.6 km/h on a winding at 130 C, folded it
+    # peaks at 12.6 km/h, then the clamp to 14.7 A is under what the 30% grade needs and it stalls
+    m = {"Ke": 0.00584, "R_ohm": 0.160}
+    kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=6.0,
+              current_limit_a=30.0, t_end=120.0, grade_pct=30.0,
+              thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0})
+    plain = vehicle.simulate(m, **kw)
+    held = vehicle.simulate(m, **kw, foldback=True)
+    assert plain["simulated_top_speed_kmh"] > 5.0, plain["simulated_top_speed_kmh"]
+    assert held["stalled"] and held["simulated_top_speed_kmh"] < 0.1, held["simulated_top_speed_kmh"]
+    assert held["peak_speed_kmh"] > 5.0, held["peak_speed_kmh"]
+    # below the grade where the rating binds, the two runs are identical
+    gentle = dict(kw, grade_pct=20.0)
+    a = vehicle.simulate(m, **gentle)
+    b = vehicle.simulate(m, **gentle, foldback=True)
+    assert a["overheat_at_s"] is None and b["foldback_at_s"] is None
+    assert abs(a["simulated_top_speed_kmh"] - b["simulated_top_speed_kmh"]) < 1e-9
+
+
+def test_foldback_without_thermal_changes_nothing():
+    # no winding model, nothing to fold back to: the flag must not quietly cap a cold run
+    m = {"Ke": 0.006, "R_ohm": 0.05}
+    kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=1.2,
+              current_limit_a=25.0, t_end=30.0, grade_pct=10.0)
+    a = vehicle.simulate(m, **kw)
+    b = vehicle.simulate(m, **kw, foldback=True)
+    assert "foldback" not in b and "overheat_at_s" not in b, sorted(b)
+    assert abs(a["simulated_top_speed_mps"] - b["simulated_top_speed_mps"]) < 1e-12
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

@@ -3,6 +3,8 @@
  "result": {
   "simulated_top_speed_mps": 10.508043969497571,
   "simulated_top_speed_kmh": 37.82895829019126,
+  "peak_speed_kmh": 37.82895829019126,
+  "stalled": false,
   "simulated_0_to_target_s": 1.341999999999963,
   "target_speed_mps": 10.0,
   "current_at_top_speed_a": 3.6402973673351737,

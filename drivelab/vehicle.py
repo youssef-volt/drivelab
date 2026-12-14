@@ -14,7 +14,7 @@ RHO_AIR = 1.225
 def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
-             target_speed_mps=20.0, grade_pct=0.0, thermal=None):
+             target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -22,6 +22,11 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     ``cth_j_per_k``, ``t_amb_c``, ``t_max_c``) to integrate the winding temperature with the
     same first-order lump as ``drivelab.thermal`` and report when it passes ``t_max_c``. The
     thermal path is assumed, not measured; the temperature is a model output, not a reading.
+
+    ``foldback`` makes the drive obey the winding instead of outrunning it: once the temperature
+    reaches ``t_max_c`` the current is held at the continuous rating, which is the current that
+    holds that temperature. Without it the run keeps asking for the drive limit and the temperature
+    runs away, which is a simulation of a protection that no drive actually lacks.
     """
     Ke, R_cold = motor["Ke"], motor["R_ohm"]
     th = None
@@ -34,7 +39,14 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         }
         t_wind = th["t_amb_c"]
         t_overheat = None
+        i_cont = _thermal.continuous_current(
+            R_cold, th["rth_k_per_w"], th["t_amb_c"], th["t_max_c"], hot=True)
+        foldback_at = None
+    else:
+        i_cont = None
+        foldback_at = None
     v = 0.0
+    v_peak = 0.0
     t = 0.0
     R = R_cold
     t_wind_max = t_wind if th else None
@@ -46,6 +58,10 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
         i_avail = (battery_v - Ke * w_motor) / R if R > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
+        if foldback and i_cont is not None and t_wind >= th["t_max_c"]:
+            if foldback_at is None:
+                foldback_at = t
+            i = min(i, i_cont)
         torque = Ke * i
         f_drive = torque * gear_ratio * drivetrain_eff / wheel_radius_m
         f_traction = traction_mu * mass_kg * G
@@ -58,6 +74,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         if a <= 0 and v > 0 and not th:
             break
         v = max(0.0, v + a * dt)
+        if v > v_peak:
+            v_peak = v
         t += dt
         if th:
             p_loss = i * i * R
@@ -76,9 +94,13 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
             trace.append(pt)
     w_motor = v / wheel_radius_m * gear_ratio
     i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / R))
+    if foldback and i_cont is not None and t_wind >= th["t_max_c"]:
+        i_top = min(i_top, i_cont)
     out = {
         "simulated_top_speed_mps": v,
         "simulated_top_speed_kmh": v * 3.6,
+        "peak_speed_kmh": v_peak * 3.6,
+        "stalled": bool(v_peak > 0.5 and v < 0.1),
         "simulated_0_to_target_s": t_target,
         "target_speed_mps": target_speed_mps,
         "current_at_top_speed_a": i_top,
@@ -104,4 +126,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
             R_cold, th["rth_k_per_w"], th["t_amb_c"], th["t_max_c"], hot=True)
         out["thermal_note"] = ("winding temperature is a model output from an assumed thermal "
                               "path, not a measurement")
+        out["foldback"] = bool(foldback)
+        out["current_after_foldback_a"] = i_cont if foldback else None
+        out["foldback_at_s"] = foldback_at
     return out

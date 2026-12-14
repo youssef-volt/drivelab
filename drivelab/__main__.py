@@ -115,7 +115,8 @@ def cmd_sim(args):
     res = vehicle.simulate(motor, battery_v=args.battery, gear_ratio=args.gear,
                            wheel_radius_m=args.wheel, mass_kg=args.mass,
                            current_limit_a=args.current, target_speed_mps=args.target,
-                           t_end=args.t_end, grade_pct=args.grade, thermal=therm)
+                           t_end=args.t_end, grade_pct=args.grade, thermal=therm,
+                           foldback=args.foldback)
     os.makedirs(args.out, exist_ok=True)
     sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
     with open(os.path.join(args.out, sim_name), "w") as fh:
@@ -173,6 +174,24 @@ def cmd_sim(args):
             print("The winding passes %.0f C at %.1f s and ends at %.1f C. That is a model "
                   "output from an assumed thermal path, not a measurement."
                   % (args.tmax, over, res["winding_temp_c_end"]))
+        if args.foldback:
+            plain = vehicle.simulate(motor, battery_v=args.battery, gear_ratio=args.gear,
+                                     wheel_radius_m=args.wheel, mass_kg=args.mass,
+                                     current_limit_a=args.current, target_speed_mps=args.target,
+                                     t_end=args.t_end, grade_pct=args.grade, thermal=therm,
+                                     foldback=False)
+            if res["foldback_at_s"] is None:
+                print("Fold-back never engages: the winding stays under the limit, so the drive "
+                      "limit is the whole story and this run is the same as without it.")
+            else:
+                print("Fold-back engages at %.1f s: the drive holds %.1f A, the continuous rating, "
+                      "instead of the %.1f A asked for."
+                      % (res["foldback_at_s"], res["current_after_foldback_a"], args.current))
+                print("Peak speed %.1f km/h, final %.1f km/h%s. Without fold-back the same run ends "
+                      "at %.1f km/h with the winding at %.1f C."
+                      % (res["peak_speed_kmh"], res["simulated_top_speed_kmh"],
+                         ", i.e. it slides back to a stop" if res["stalled"] else "",
+                         plain["simulated_top_speed_kmh"], plain["winding_temp_c_max"]))
     print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
 
 
@@ -244,6 +263,9 @@ def main():
     s.add_argument("--grade", type=float, default=0.0, help="road grade in percent, positive uphill")
     s.add_argument("--thermal", action="store_true",
                    help="integrate the winding temperature and report when it passes the limit")
+    s.add_argument("--foldback", action="store_true",
+                   help="with --thermal, hold the current at the continuous rating once the winding "
+                        "reaches the limit, the way a drive's protection does")
     s.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W)
     s.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K)
     s.add_argument("--ambient", type=float, default=thermal.DEFAULT_T_AMB_C)
