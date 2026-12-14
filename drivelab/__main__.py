@@ -53,21 +53,71 @@ def cmd_sim(args):
         doc = json.load(fh)
     best = doc["rows"][args.rank]
     motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    therm = None
+    if args.thermal:
+        therm = {"rth_k_per_w": args.rth, "cth_j_per_k": args.cth,
+                 "t_amb_c": args.ambient, "t_max_c": args.tmax}
     res = vehicle.simulate(motor, battery_v=args.battery, gear_ratio=args.gear,
                            wheel_radius_m=args.wheel, mass_kg=args.mass,
-                           current_limit_a=args.current, target_speed_mps=args.target)
+                           current_limit_a=args.current, target_speed_mps=args.target,
+                           t_end=args.t_end, grade_pct=args.grade, thermal=therm)
     os.makedirs(args.out, exist_ok=True)
-    with open(os.path.join(args.out, "vehicle_sim.json"), "w") as fh:
+    sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
+    with open(os.path.join(args.out, sim_name), "w") as fh:
         json.dump({"motor": best["motor"], "result": res}, fh, indent=1)
     tr = res["trace"]
     if tr:
         fig, ax = plt.subplots(figsize=(7, 4))
-        ax.plot([p["t"] for p in tr], [p["v"] * 3.6 for p in tr])
+        ax.plot([p["t"] for p in tr], [p["v"] * 3.6 for p in tr], color="#0b7285")
         ax.set_xlabel("time (s)")
         ax.set_ylabel("speed (km/h)")
         ax.set_title("simulated, not validated: " + best["motor"])
         fig.tight_layout()
         fig.savefig(os.path.join(args.out, "vehicle_plot.png"), dpi=130)
+        plt.close(fig)
+    if therm and tr:
+        fig, ax = plt.subplots(figsize=(7.4, 4))
+        ax.plot([p["t"] for p in tr], [p["i"] for p in tr], color="#0b7285", label="current (A)")
+        ax.axhline(res["continuous_current_a"], color="#e8590c", ls="--", lw=1.2,
+                   label="continuous rating %.1f A" % res["continuous_current_a"])
+        ax.set_xlabel("time (s)")
+        ax.set_ylabel("current (A)")
+        ax.set_ylim(0, max(args.current * 1.1, 1.0))
+        ax2 = ax.twinx()
+        ax2.plot([p["t"] for p in tr], [p["tw"] for p in tr], color="#c2255c",
+                 label="winding (%d C assumed path)" % args.tmax)
+        ax2.axhline(args.tmax, color="#c2255c", ls=":", lw=1)
+        ax2.set_ylabel("winding temperature (C)")
+        over = res["overheat_at_s"]
+        if over is not None:
+            ax2.annotate("passes %d C at %.0f s" % (args.tmax, over), xy=(over, args.tmax),
+                         xytext=(over * 0.45, args.tmax * 0.72),
+                         arrowprops=dict(arrowstyle="->", color="#c2255c", lw=1),
+                         color="#c2255c", fontsize=9)
+        ax.set_title("%g%% grade, %g kg, %g A limit: winding is a model, not a reading"
+                     % (args.grade, args.mass, args.current), fontsize=10)
+        h1, l1 = ax.get_legend_handles_labels()
+        h2, l2 = ax2.get_legend_handles_labels()
+        ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.16),
+                  ncol=3, fontsize=8, frameon=False)
+        fig.tight_layout()
+        fig.savefig(os.path.join(args.out, "thermal_sim.png"), dpi=130)
+        plt.close(fig)
+    if therm:
+        cont = res["continuous_current_a"]
+        over = res["overheat_at_s"]
+        print("")
+        print("Winding starts at %.0f C, thermal resistance %.1f K/W and %.1f J/K assumed, "
+              "limit %.0f C." % (args.ambient, args.rth, args.cth, args.tmax))
+        print("Continuous current for this motor (hot resistance): %.1f A. The run asks for %.1f A."
+              % (cont, args.current))
+        if over is None:
+            print("The winding stays under the limit for the whole %.0f s run: ends at %.1f C."
+                  % (args.t_end, res["winding_temp_c_end"]))
+        else:
+            print("The winding passes %.0f C at %.1f s and ends at %.1f C. That is a model "
+                  "output from an assumed thermal path, not a measurement."
+                  % (args.tmax, over, res["winding_temp_c_end"]))
     print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
 
 
@@ -105,6 +155,14 @@ def main():
     s.add_argument("--mass", type=float, default=1.2)
     s.add_argument("--current", type=float, default=25.0)
     s.add_argument("--target", type=float, default=20.0)
+    s.add_argument("--t-end", type=float, default=60.0, help="run length, s")
+    s.add_argument("--grade", type=float, default=0.0, help="road grade in percent, positive uphill")
+    s.add_argument("--thermal", action="store_true",
+                   help="integrate the winding temperature and report when it passes the limit")
+    s.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W)
+    s.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K)
+    s.add_argument("--ambient", type=float, default=thermal.DEFAULT_T_AMB_C)
+    s.add_argument("--tmax", type=float, default=thermal.DEFAULT_T_MAX_C)
     s.add_argument("--out", default="results")
     s.set_defaults(func=cmd_sim)
     t = sub.add_parser("thermal", help="continuous current and duty cycle from the fitted resistance")

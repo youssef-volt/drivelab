@@ -5,6 +5,8 @@ vehicle, and nothing here should be reported as a measured result.
 """
 import math
 
+from . import thermal as _thermal
+
 G = 9.81
 RHO_AIR = 1.225
 
@@ -12,15 +14,36 @@ RHO_AIR = 1.225
 def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
-             target_speed_mps=20.0):
-    """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace."""
-    Ke, R = motor["Ke"], motor["R_ohm"]
+             target_speed_mps=20.0, grade_pct=0.0, thermal=None):
+    """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
+
+    Without ``thermal`` the winding is held cold: the resistance never changes and the
+    current limit applies for the whole run. Pass ``thermal`` (a dict with ``rth_k_per_w``,
+    ``cth_j_per_k``, ``t_amb_c``, ``t_max_c``) to integrate the winding temperature with the
+    same first-order lump as ``drivelab.thermal`` and report when it passes ``t_max_c``. The
+    thermal path is assumed, not measured; the temperature is a model output, not a reading.
+    """
+    Ke, R_cold = motor["Ke"], motor["R_ohm"]
+    th = None
+    if thermal is not None:
+        th = {
+            "rth_k_per_w": thermal.get("rth_k_per_w", _thermal.DEFAULT_RTH_K_PER_W),
+            "cth_j_per_k": thermal.get("cth_j_per_k", _thermal.DEFAULT_CTH_J_PER_K),
+            "t_amb_c": thermal.get("t_amb_c", _thermal.DEFAULT_T_AMB_C),
+            "t_max_c": thermal.get("t_max_c", _thermal.DEFAULT_T_MAX_C),
+        }
+        t_wind = th["t_amb_c"]
+        t_overheat = None
     v = 0.0
     t = 0.0
+    R = R_cold
+    t_wind_max = t_wind if th else None
     t_target = None
     trace = []
+    step = 0
     while t < t_end:
         w_motor = v / wheel_radius_m * gear_ratio
+        R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
         i_avail = (battery_v - Ke * w_motor) / R if R > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         torque = Ke * i
@@ -29,19 +52,31 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         traction_limited = f_drive > f_traction
         f_drive = min(f_drive, f_traction)
         f_roll = crr * mass_kg * G
+        f_grade = mass_kg * G * math.sin(math.atan(grade_pct / 100.0))
         f_drag = 0.5 * RHO_AIR * cd * area_m2 * v * v
-        a = (f_drive - f_roll - f_drag) / mass_kg
-        if a <= 0 and v > 0:
+        a = (f_drive - f_roll - f_grade - f_drag) / mass_kg
+        if a <= 0 and v > 0 and not th:
             break
         v = max(0.0, v + a * dt)
         t += dt
+        if th:
+            p_loss = i * i * R
+            t_wind += (p_loss - (t_wind - th["t_amb_c"]) / th["rth_k_per_w"]) / th["cth_j_per_k"] * dt
+            if t_wind > t_wind_max:
+                t_wind_max = t_wind
+            if t_overheat is None and t_wind > th["t_max_c"]:
+                t_overheat = t
         if t_target is None and v >= target_speed_mps:
             t_target = t
-        if abs(t * 1000 % 100) < 1e-6:
-            trace.append({"t": round(t, 3), "v": round(v, 3), "a": round(a, 3), "i": round(i, 2)})
+        step += 1
+        if step % 100 == 0:
+            pt = {"t": round(t, 3), "v": round(v, 3), "a": round(a, 3), "i": round(i, 2)}
+            if th:
+                pt["tw"] = round(t_wind, 2)
+            trace.append(pt)
     w_motor = v / wheel_radius_m * gear_ratio
     i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / R))
-    return {
+    out = {
         "simulated_top_speed_mps": v,
         "simulated_top_speed_kmh": v * 3.6,
         "simulated_0_to_target_s": t_target,
@@ -54,7 +89,19 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
             "wheel_radius_m": wheel_radius_m, "mass_kg": mass_kg,
             "current_limit_a": current_limit_a, "crr": crr, "cd": cd,
             "area_m2": area_m2, "drivetrain_eff": drivetrain_eff,
-            "traction_mu": traction_mu,
+            "traction_mu": traction_mu, "grade_pct": grade_pct,
         },
         "note": "simulation only; not validated against a real vehicle",
     }
+    if th:
+        R_end = _thermal.resistance_at(R_cold, t_wind)
+        out["thermal"] = dict(th)
+        out["winding_temp_c_end"] = t_wind
+        out["winding_temp_c_max"] = t_wind_max
+        out["overheat_at_s"] = t_overheat
+        out["resistance_hot_ohm"] = R_end
+        out["continuous_current_a"] = _thermal.continuous_current(
+            R_cold, th["rth_k_per_w"], th["t_amb_c"], th["t_max_c"], hot=True)
+        out["thermal_note"] = ("winding temperature is a model output from an assumed thermal "
+                              "path, not a measurement")
+    return out

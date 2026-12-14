@@ -1,7 +1,7 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import fit, vehicle
+from drivelab import fit, thermal, vehicle
 
 
 def synthetic_rows(R=0.08, Ke=0.006, n=40):
@@ -84,3 +84,50 @@ if __name__ == "__main__":
     test_vehicle_is_physically_sane()
     test_thermal_limits_scale_the_right_way()
     print("all tests passed")
+
+
+def test_cold_simulation_is_unchanged_without_thermal():
+    m = {"Ke": 0.006, "R_ohm": 0.05}
+    kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=1.2,
+              current_limit_a=25.0, t_end=30.0)
+    a = vehicle.simulate(m, **kw)
+    b = vehicle.simulate(m, **kw, thermal=None)
+    assert "overheat_at_s" not in a and "winding_temp_c_end" not in a, sorted(a)
+    assert abs(a["simulated_top_speed_mps"] - b["simulated_top_speed_mps"]) < 1e-12
+
+
+def test_winding_settles_at_the_steady_rise_below_the_rating():
+    # stalled vehicle, constant current: the lump has a closed-form steady state
+    m = {"Ke": 0.0, "R_ohm": 0.05}
+    res = vehicle.simulate(m, battery_v=1.0, gear_ratio=1.0, wheel_radius_m=0.035,
+                           mass_kg=1e6, current_limit_a=5.0, t_end=120.0,
+                           thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0,
+                                    "t_amb_c": 25.0, "t_max_c": 120.0})
+    steady = 25.0 + 5.0 ** 2 * 0.05 * 2.0          # i^2 R Rth = 2.5 K
+    assert res["overheat_at_s"] is None, res["overheat_at_s"]
+    assert abs(res["winding_temp_c_end"] - steady) < 0.4, (res["winding_temp_c_end"], steady)
+
+
+def test_overheating_comes_sooner_on_a_steeper_climb():
+    m = {"Ke": 0.0058, "R_ohm": 0.05}
+    times = []
+    for grade in (25.0, 30.0, 40.0):
+        res = vehicle.simulate(m, battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035,
+                               mass_kg=6.0, current_limit_a=30.0, t_end=60.0,
+                               grade_pct=grade,
+                               thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0,
+                                        "t_amb_c": 25.0, "t_max_c": 120.0})
+        times.append(res["overheat_at_s"])
+        assert res["winding_temp_c_max"] > 120.0, (grade, res["winding_temp_c_max"])
+        assert abs(res["continuous_current_a"]
+                   - thermal.continuous_current(0.05, 2.0, 25.0, 120.0, hot=True)) < 1e-9
+    assert times[0] > times[1] > times[2], times
+
+
+def test_a_worse_thermal_path_overheats_sooner():
+    m = {"Ke": 0.0058, "R_ohm": 0.05}
+    kw = dict(battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=6.0,
+              current_limit_a=30.0, t_end=60.0, grade_pct=30.0)
+    good = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 1.0})
+    bad = vehicle.simulate(m, **kw, thermal={"rth_k_per_w": 4.0})
+    assert bad["overheat_at_s"] < good["overheat_at_s"], (good["overheat_at_s"], bad["overheat_at_s"])

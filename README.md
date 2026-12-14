@@ -155,6 +155,53 @@ Two things this does not know. It has no idea how the motor is mounted, so the a
 path is the weakest number in the table. And it says nothing about the driver, which has its own
 limit and usually a lower one.
 
+### The simulation now carries a winding
+
+`sim` used to apply the current limit for the whole run as if the winding were cold. It now
+integrates the winding temperature with the same first-order lump, so a run that asks for more
+than the motor can hold is flagged against its own continuous rating instead of being simulated
+as if heat did not exist:
+
+```bash
+python3 -m drivelab sim --thermal --current 30 --grade 30 --mass 6 --t-end 120
+```
+
+```
+Winding starts at 25 C, thermal resistance 2.0 K/W and 8.0 J/K assumed, limit 120 C.
+Continuous current for this motor (hot resistance): 14.7 A. The run asks for 30.0 A.
+The winding passes 120 C at 48.6 s and ends at 130.3 C. That is a model output from an assumed
+thermal path, not a measurement.
+```
+
+The current is capped by the drive limit and by the back-EMF, the resistance grows as the winding
+heats (copper, 0.4% per degree), and the temperature is integrated at the same 1 ms step as the
+vehicle. What the climb shows, at 6 kg and a 30 A limit:
+
+| road grade | current at top speed | winding after 120 s | passes 120 C |
+| --- | --- | --- | --- |
+| 10% | 6.4 A | 38.7 C | no |
+| 15% | 8.7 A | 51.8 C | no |
+| 20% | 11.0 A | 70.3 C | no |
+| 25% | 13.2 A | 95.8 C | no |
+| 30% | 15.3 A | 130.3 C | 48.6 s |
+| 40% | 19.2 A | 242.2 C | 14.9 s |
+
+The interesting column is the first one. At 10% grade the vehicle is voltage-limited long before
+it is current-limited: it pulls 6.4 A at top speed and the winding never gets near its rating. The
+thermal limit only binds once the climb is steep enough to keep the current at the continuous
+rating for minutes, which is why the same motor is fine on one road and not on another.
+
+<p align="center">
+  <img src="results/thermal_sim.png" alt="current and winding temperature against time on a 30% grade: the current falls from 30 A to a steady 15.3 A as the vehicle accelerates, and the winding crosses 120 C at 48.6 s" width="820">
+</p>
+
+<p align="center">
+  <sub>One run, 30% grade, 6 kg, 30 A limit. The current drops to a steady 15.3 A as the vehicle
+  picks up speed, just above the 14.7 A the winding can hold forever, and the temperature keeps
+  climbing past the limit at 48.6 s. The temperature is the model; the resistance that feeds it is
+  the measured one.</sub>
+</p>
+
 ## Reproduce it
 
 ```bash
@@ -168,6 +215,10 @@ python3 -m drivelab fit --data motors.json --out results
 python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 \
         --wheel 0.035 --mass 1.2 --current 30 --target 10
 
+# 3b. the same car on a climb, with the winding temperature integrated
+python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
+        --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
+
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
@@ -175,23 +226,24 @@ python3 tools/make_figures.py
 python3 tests/test_drivelab.py
 ```
 
-Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic.
+Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3b itself, which is why they are not in step 4.
 
 Requires Python 3.10+, numpy and matplotlib.
 
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
-- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses, no battery sag, no temperature dependence. Read current as a direction, not a value.
+- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses, no battery sag. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. A wheel and a gearbox load a motor differently, so a good propeller fit is not proof of a good car prediction.
 - **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
-- **The thermal path is assumed.** The continuous-current table uses the measured resistance but a
-  thermal resistance and capacitance nobody measured here (2 K/W, 8 J/K by default). It is one
-  lump, not a winding-to-case-to-mount model, and the vehicle simulation does not apply the limit
-  it produces: a run that asks for 30 A for a minute is still simulated as if the winding were
-  cold.
+- **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
+  the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
+  8 J/K by default), so the winding temperature is a model output, not a reading. It is one
+  lump, not a winding-to-case-to-mount model. The simulation reports when the winding passes the
+  limit, it does not stop the run or derate the drive at that point: it is a warning, not a
+  controller.
 
 ## Data and licence
 
