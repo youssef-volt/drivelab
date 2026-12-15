@@ -23,6 +23,16 @@ Can R and Ke be separated at all? The two regressors are the measured current an
 
 Held-out rows split by whether they sit inside the range the model was fitted on (current and speed both): 628 rows inside, pooled median speed error 9.5%; 126 rows outside, pooled median 15.3%. A held-out propeller is not automatically an extrapolation, and the median of the per-group medians is 10.4% and 12.6%.
 
+### The worst rows, and what makes them worst
+
+| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) |
+|---|---|---|---|---|
+| BrotherHobby VY 1507 | 184.9% | 2 | 4 | 5.73 |
+| T-Motor Velox V2207 V3.0 2207 | 70.2% | 6 | 21 | 4.92 |
+| BrotherHobby VS 2207 | 59.4% | 2 | 6 | 5.76 |
+
+None of the 8 groups above 30% was fitted from a single battery voltage, and their conditioning is ordinary, so the collinear-group explanation does not account for the worst rows on this dataset. What is left is the pair the limits section already names: rows that are internally inconsistent, or a load range too narrow to pin the two parameters down. Neither is measured here, so the cause stays unidentified rather than asserted.
+
 | motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |
 |---|---|---|---|---|---|---|---|
 | T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | 0.6% | 0.48 A | 30/10 |
