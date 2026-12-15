@@ -17,6 +17,31 @@
   "median_resid_rms_mv_bad": 3706.909580174821,
   "n_good": 25,
   "n_bad": 8,
+  "worst_rows": [
+   {
+    "motor": "BrotherHobby VY 1507",
+    "err_speed_pct": 184.9147196937143,
+    "n_props_train": 2,
+    "n_voltages_train": 4,
+    "cond_2x2": 5.7268254780740255
+   },
+   {
+    "motor": "T-Motor Velox V2207 V3.0 2207",
+    "err_speed_pct": 70.210590262343,
+    "n_props_train": 6,
+    "n_voltages_train": 21,
+    "cond_2x2": 4.92222675337825
+   },
+   {
+    "motor": "BrotherHobby VS 2207",
+    "err_speed_pct": 59.41181731508779,
+    "n_props_train": 2,
+    "n_voltages_train": 6,
+    "cond_2x2": 5.760343718420901
+   }
+  ],
+  "bad_rows": 8,
+  "bad_rows_single_voltage": 0,
   "single_voltage_groups": 8,
   "multi_voltage_groups": 43,
   "median_err_single_voltage_pct": 2.637363808425224,
