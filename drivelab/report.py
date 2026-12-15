@@ -345,14 +345,15 @@ def markdown(rows, summ, dataset_note, audit=None):
                 "rows that are internally inconsistent, or a load range too narrow to pin the two "
                 "parameters down. Neither is measured here, so the cause stays unidentified rather than "
                 "asserted.\n" % summ["bad_rows"])
-    lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |")
-    lines.append("|---|---|---|---|---|---|---|---|")
+    lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | resid (mV) | rows train/test |")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
     seen = set()
     for r in (rows[:12] + rows[-5:]):
         if r["slug"] in seen:
             continue
         seen.add(r["slug"])
-        lines.append("| {motor} | {kv_label} | {R_mohm:.1f} | {Ke:.5f} | {kv_fit:.0f} | {err_speed_pct:.1f}% | {err_current_abs_a:.2f} A | {n_train}/{n_test} |".format(**r))
+        lines.append("| {motor} | {kv_label} | {R_mohm:.1f} | {Ke:.5f} | {kv_fit:.0f} | {err_speed_pct:.1f}% | {err_current_abs_a:.2f} A | {resid} | {n_train}/{n_test} |".format(
+            resid=("n/a" if r.get("resid_rms_mv") is None else "%.0f" % r["resid_rms_mv"]), **r))
     lines.append("\nFull per-motor results: `results/fit_results.json`.\n")
     lines.append("Reading the table: the fit is a lumped two-parameter model (R, Ke) plus an optional "
                  "fixed ESC drop. Speed is predicted well for most motors; current is worse because "
