@@ -33,25 +33,25 @@ Held-out rows split by whether they sit inside the range the model was fitted on
 
 None of the 8 groups above 30% was fitted from a single battery voltage, and their conditioning is ordinary, so the collinear-group explanation does not account for the worst rows on this dataset. What is left is the pair the limits section already names: rows that are internally inconsistent, or a load range too narrow to pin the two parameters down. Neither is measured here, so the cause stays unidentified rather than asserted.
 
-| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |
-|---|---|---|---|---|---|---|---|
-| T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | 0.6% | 0.48 A | 30/10 |
-| T-Motor IT'S 2208 | 1750 | 147.9 | 0.00563 | 1696 | 0.7% | 0.32 A | 30/10 |
-| VCI HOBBY 2207 LT - (Fire) | 2160 | 172.4 | 0.00416 | 2295 | 0.9% | 0.47 A | 16/8 |
-| VCI HOBBY Yuki Savage 2207 | 2120 | 133.9 | 0.00414 | 2308 | 1.1% | 0.72 A | 16/16 |
-| T-Motor F1203 | 7000 | 512.2 | 0.00167 | 5715 | 1.6% | 0.12 A | 55/11 |
-| CNHL SpeedyPizza AxisFlying Diavola 2207 | 1960 | 54.8 | 0.00903 | 1057 | 1.6% | 6.92 A | 8/8 |
-| VCI HOBBY Spark 2208 | 1850 | 150.6 | 0.00552 | 1731 | 1.8% | 1.34 A | 32/8 |
-| VCI HOBBY VCI Spark 2207 Pro | 1950 | 43.6 | 0.00628 | 1521 | 2.2% | 8.55 A | 72/24 |
-| Axisflying AF2207.5 | 1860 | 99.5 | 0.00774 | 1233 | 2.3% | 4.67 A | 48/8 |
-| T-Motor F60 2207.5 Pro V-LV | 2020 | 107.9 | 0.00701 | 1362 | 2.7% | 4.44 A | 30/10 |
-| Axisflying AE V2 2306.5 | 1860 | 41.1 | 0.00684 | 1397 | 3.0% | 10.97 A | 16/16 |
-| Axisflying AE 2207 | 1850 | 81.1 | 0.00670 | 1425 | 3.1% | 7.00 A | 16/16 |
-| T-Motor F90 2806.5 | 1300 | 190.9 | 0.00696 | 1372 | 40.5% | 32.70 A | 55/22 |
-| T-Motor Velox V2306 V3.0 2306 | 1500 | 300.3 | 0.00387 | 2467 | 47.6% | 9.87 A | 74/10 |
-| BrotherHobby VS 2207 | 2400 | 129.8 | 0.00375 | 2546 | 59.4% | 40.11 A | 16/8 |
-| T-Motor Velox V2207 V3.0 2207 | 1500 | 220.8 | 0.00437 | 2184 | 70.2% | 20.12 A | 89/10 |
-| BrotherHobby VY 1507 | 4150 | 300.4 | 0.00290 | 3292 | 184.9% | 29.91 A | 24/8 |
+| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | resid (mV) | rows train/test |
+|---|---|---|---|---|---|---|---|---|
+| T-Motor IT'S 2306.5 | 1750 | 160.3 | 0.00584 | 1636 | 0.6% | 0.48 A | 108 | 30/10 |
+| T-Motor IT'S 2208 | 1750 | 147.9 | 0.00563 | 1696 | 0.7% | 0.32 A | 110 | 30/10 |
+| VCI HOBBY 2207 LT - (Fire) | 2160 | 172.4 | 0.00416 | 2295 | 0.9% | 0.47 A | 451 | 16/8 |
+| VCI HOBBY Yuki Savage 2207 | 2120 | 133.9 | 0.00414 | 2308 | 1.1% | 0.72 A | 253 | 16/16 |
+| T-Motor F1203 | 7000 | 512.2 | 0.00167 | 5715 | 1.6% | 0.12 A | 349 | 55/11 |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | 1960 | 54.8 | 0.00903 | 1057 | 1.6% | 6.92 A | 463 | 8/8 |
+| VCI HOBBY Spark 2208 | 1850 | 150.6 | 0.00552 | 1731 | 1.8% | 1.34 A | 2264 | 32/8 |
+| VCI HOBBY VCI Spark 2207 Pro | 1950 | 43.6 | 0.00628 | 1521 | 2.2% | 8.55 A | 756 | 72/24 |
+| Axisflying AF2207.5 | 1860 | 99.5 | 0.00774 | 1233 | 2.3% | 4.67 A | 558 | 48/8 |
+| T-Motor F60 2207.5 Pro V-LV | 2020 | 107.9 | 0.00701 | 1362 | 2.7% | 4.44 A | 584 | 30/10 |
+| Axisflying AE V2 2306.5 | 1860 | 41.1 | 0.00684 | 1397 | 3.0% | 10.97 A | 561 | 16/16 |
+| Axisflying AE 2207 | 1850 | 81.1 | 0.00670 | 1425 | 3.1% | 7.00 A | 734 | 16/16 |
+| T-Motor F90 2806.5 | 1300 | 190.9 | 0.00696 | 1372 | 40.5% | 32.70 A | 4313 | 55/22 |
+| T-Motor Velox V2306 V3.0 2306 | 1500 | 300.3 | 0.00387 | 2467 | 47.6% | 9.87 A | 2924 | 74/10 |
+| BrotherHobby VS 2207 | 2400 | 129.8 | 0.00375 | 2546 | 59.4% | 40.11 A | 3216 | 16/8 |
+| T-Motor Velox V2207 V3.0 2207 | 1500 | 220.8 | 0.00437 | 2184 | 70.2% | 20.12 A | 3477 | 89/10 |
+| BrotherHobby VY 1507 | 4150 | 300.4 | 0.00290 | 3292 | 184.9% | 29.91 A | 5548 | 24/8 |
 
 Full per-motor results: `results/fit_results.json`.
 
