@@ -647,6 +647,26 @@ def test_the_readme_grade_tables_match_the_committed_sweep():
     assert not bad, bad
 
 
+
+def test_foldback_response_time_is_what_lets_the_winding_overshoot():
+    """A clamp that takes time to act lets the winding past the limit; the instantaneous one does not."""
+    import json as _json
+    import os as _os
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(root, "results", "fit_results.json")) as fh:
+        best = _json.load(fh)["rows"][0]
+    m = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    kw = dict(battery_v=16.8, gear_ratio=8.0, wheel_radius_m=0.035, mass_kg=6.0,
+              current_limit_a=30.0, target_speed_mps=20.0, t_end=120.0, grade_pct=30.0,
+              thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0},
+              foldback=True)
+    fast = vehicle.simulate(m, **kw)
+    slow = vehicle.simulate(m, **kw, foldback_tau_s=2.0)
+    assert abs(fast["winding_temp_c_max"] - 120.0) < 0.01, fast["winding_temp_c_max"]
+    assert slow["winding_temp_c_max"] > 125.0, slow["winding_temp_c_max"]
+    assert abs(slow["current_after_foldback_a"] - fast["current_after_foldback_a"]) < 1e-6
+    assert slow["winding_temp_c_end"] < slow["winding_temp_c_max"]
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

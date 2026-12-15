@@ -119,7 +119,8 @@ def cmd_sim(args):
                            wheel_radius_m=args.wheel, mass_kg=args.mass,
                            current_limit_a=args.current, target_speed_mps=args.target,
                            t_end=args.t_end, grade_pct=args.grade, thermal=therm,
-                           foldback=args.foldback)
+                           foldback=args.foldback, foldback_tau_s=args.foldback_tau,
+                           foldback_release_k=args.foldback_release)
     os.makedirs(args.out, exist_ok=True)
     sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
     with open(os.path.join(args.out, sim_name), "w") as fh:
@@ -269,6 +270,12 @@ def main():
     s.add_argument("--foldback", action="store_true",
                    help="with --thermal, hold the current at the continuous rating once the winding "
                         "reaches the limit, the way a drive's protection does")
+    s.add_argument("--foldback-tau", type=float, default=0.0,
+                   help="with --foldback, how long the protection takes to bring the current down "
+                        "to the rating, s; 0 is the instantaneous clamp")
+    s.add_argument("--foldback-release", type=float, default=0.0,
+                   help="with --foldback, kelvin below the limit the winding must cool before the "
+                        "current limit is released again")
     s.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W)
     s.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K)
     s.add_argument("--ambient", type=float, default=thermal.DEFAULT_T_AMB_C)

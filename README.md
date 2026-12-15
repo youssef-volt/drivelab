@@ -503,9 +503,12 @@ Requires Python 3.10+, numpy and matplotlib.
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
   8 J/K by default), so the winding temperature is a model output, not a reading. It is one
   lump, not a winding-to-case-to-mount model. The simulation reports when the winding passes the
-  limit, and with `--foldback` it derates to the continuous rating there, but that derating is one
-  clamp on the current with no integrator, no hysteresis and no ramp: it is a stand-in for a
-  protection loop, not one.
+  limit, and with `--foldback` it derates to the continuous rating there. That derating has a
+  response time and a release band now (`--foldback-tau`, `--foldback-release`), but it is still one
+  clamp on the current with no integrator: a stand-in for a protection loop, not one. The defaults
+  are the instantaneous clamp. The response time is what lets the winding past the limit: on the
+  30 A, 30% grade, 6 kg run above, the clamp peaks at 120.0 C, a 2 s protection at 123.0 C and a 5 s
+  one at 125.8 C, and all three settle at the same 14.7 A rating. `--foldback-tau 2` reproduces it.
 
 ## Data and licence
 
