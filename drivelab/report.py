@@ -194,6 +194,8 @@ def summary(rows, audit=None):
     ei = [r["err_current_abs_a"] for r in rows if r["err_current_abs_a"] is not None]
     ratios = [r["kv_fit"] / r["kv_label"] for r in rows if r["kv_label"]]
     e_sorted = sorted(e)
+    worst = sorted(rows, key=lambda r: -(r.get("err_speed_pct") or 0.0))[:3]
+    bad = [r for r in rows if (r.get("err_speed_pct") or 0.0) >= 30.0]
     return {
         "groups": len(rows),
         "median_err_speed_pct": statistics.median(e) if e else None,
@@ -212,6 +214,13 @@ def summary(rows, audit=None):
         "median_resid_rms_mv_bad": statistics.median(resid_bad) if resid_bad else None,
         "n_good": len(resid_good),
         "n_bad": len(resid_bad),
+        "worst_rows": [{"motor": r.get("motor"), "err_speed_pct": r.get("err_speed_pct"),
+                        "n_props_train": r.get("n_props_train"),
+                        "n_voltages_train": r.get("n_voltages_train"),
+                        "cond_2x2": r.get("cond_2x2")} for r in worst],
+        "bad_rows": len(bad),
+        "bad_rows_single_voltage": sum(1 for r in bad
+                                       if (r.get("n_voltages_train") or 0) == 1),
         "single_voltage_groups": audit.get("single_voltage_groups") if audit else None,
         "multi_voltage_groups": audit.get("multi_voltage_groups") if audit else None,
         "median_err_single_voltage_pct": audit.get("median_err_single_voltage_pct") if audit else None,
@@ -312,6 +321,30 @@ def markdown(rows, summ, dataset_note, audit=None):
             "rows inside, pooled median speed error %.1f%%, and no held-out row outside it, so the "
             "extrapolation half of this comparison has nothing to report on this run.\n" % (
                 summ["heldout_rows_inside"], summ["pooled_err_inside_pct"] or 0.0))
+    if summ.get("worst_rows"):
+        lines.append("### The worst rows, and what makes them worst\n")
+        lines.append("| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) |")
+        lines.append("|---|---|---|---|---|")
+        for w in summ["worst_rows"]:
+            cond = "n/a" if w["cond_2x2"] is None else "%.3g" % w["cond_2x2"]
+            lines.append("| {m} | {e:.1f}% | {p} | {v} | {c} |".format(
+                m=w["motor"], e=w["err_speed_pct"], p=w["n_props_train"],
+                v=w["n_voltages_train"], c=cond))
+        lines.append("")
+        if summ["bad_rows_single_voltage"]:
+            lines.append(
+                "%d of the %d groups above 30%% were fitted from a single battery voltage, where R "
+                "and Ke are not separately identifiable and the fit trades one against the other. "
+                "That is a named cause for those rows, not a defence of them: the error is still the "
+                "error the model makes.\n" % (summ["bad_rows_single_voltage"], summ["bad_rows"]))
+        else:
+            lines.append(
+                "None of the %d groups above 30%% was fitted from a single battery voltage, and their "
+                "conditioning is ordinary, so the collinear-group explanation does not account for the "
+                "worst rows on this dataset. What is left is the pair the limits section already names: "
+                "rows that are internally inconsistent, or a load range too narrow to pin the two "
+                "parameters down. Neither is measured here, so the cause stays unidentified rather than "
+                "asserted.\n" % summ["bad_rows"])
     lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | rows train/test |")
     lines.append("|---|---|---|---|---|---|---|---|")
     seen = set()
