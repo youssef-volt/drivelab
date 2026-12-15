@@ -667,6 +667,17 @@ def test_foldback_response_time_is_what_lets_the_winding_overshoot():
     assert abs(slow["current_after_foldback_a"] - fast["current_after_foldback_a"]) < 1e-6
     assert slow["winding_temp_c_end"] < slow["winding_temp_c_max"]
 
+
+def test_the_readme_states_the_number_of_tests_it_actually_has():
+    """The reproduce block quotes a count; adding a test without editing it is the easy drift."""
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    source = open(os.path.join(root, "tests", "test_drivelab.py")).read()
+    count = len(re.findall(r"^def test_", source, flags=re.MULTILINE))
+    text = open(os.path.join(root, "README.md")).read()
+    assert "every test_* function in the file runs, %d of them" % count in text, count
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

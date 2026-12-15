@@ -478,11 +478,11 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 46 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 48 of them
 python3 tests/test_drivelab.py
 ```
 
-Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3b itself, which is why they are not in step 4.
+Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3c itself, which is why they are not in step 4.
 
 Requires Python 3.10+, numpy and matplotlib.
 
