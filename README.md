@@ -478,7 +478,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 48 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 49 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -495,7 +495,7 @@ Requires Python 3.10+, numpy and matplotlib.
   the validation, because every held-out error here is measured at propeller operating points - high
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
   somewhere else in that plane, and nothing in this repository measures a car.
-- **Collinear groups fail.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. Those rows are reported.
+- **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. Its cause is unidentified rather than asserted.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
 - **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.
