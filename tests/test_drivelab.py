@@ -260,6 +260,41 @@ def _tiny_dataset():
     return {"generated": "test", "count": 1, "license": "CC BY 4.0", "items": [motor]}
 
 
+def test_every_motor_row_carries_its_own_residual():
+    """The table used to give one aggregate residual sentence; each row now shows its own scatter."""
+    def row(name, err, resid, props=3, volts=2):
+        return {"motor": name, "err_speed_pct": err, "resid_rms_mv": resid, "n_props_train": props,
+                "n_voltages_train": volts, "cond_2x2": 5.0, "kv_label": 1600, "kv_fit": 1600.0,
+                "R_mohm": 80.0, "Ke": 0.006, "err_current_abs_a": 0.1, "n_train": 20, "n_test": 8,
+                "slug": name}
+    rows = [row("a", 4.0, 108.4), row("b", 9.0, None), row("c", 40.0, 512.0)]
+    md = report.markdown(rows, report.summary(rows), "Dataset: test.", None)
+    assert "| resid (mV) |" in md
+    assert "| 108 |" in md and "| 512 |" in md
+    assert "| n/a |" in md, "a row without a residual has to say so rather than print 0"
+
+
+def test_the_worst_rows_are_named_with_the_reason_they_are_worst():
+    """The report has to say why the worst rows are worst, not just how bad they are."""
+    def row(name, err, props, volts, cond):
+        return {"motor": name, "err_speed_pct": err, "n_props_train": props,
+                "n_voltages_train": volts, "cond_2x2": cond, "kv_label": 1600,
+                "kv_fit": 1600.0, "R_mohm": 80.0, "Ke": 0.006, "err_current_abs_a": 0.1,
+                "n_train": 20, "n_test": 8, "slug": name, "resid_rms_mv": 100.0}
+    rows = [row("good", 4.0, 3, 2, 4.0),
+            row("bad-single", 180.0, 3, 1, None),
+            row("bad-multi", 40.0, 3, 2, 900.0),
+            row("mid", 12.0, 2, 1, None)]
+    summ = report.summary(rows)
+    assert summ["bad_rows"] == 2, summ["bad_rows"]
+    assert summ["bad_rows_single_voltage"] == 1, summ["bad_rows_single_voltage"]
+    assert [w["motor"] for w in summ["worst_rows"]] == ["bad-single", "bad-multi", "mid"]
+    md = report.markdown(rows, summ, "Dataset: test.", None)
+    assert "The worst rows, and what makes them worst" in md
+    assert "1 of the 2 groups above 30% were fitted from a single battery voltage" in md, md
+    assert "| bad-single | 180.0% | 3 | 1 | n/a |" in md, md
+
+
 def test_the_one_voltage_mode_runs_end_to_end_and_says_so():
     import json
     import tempfile
