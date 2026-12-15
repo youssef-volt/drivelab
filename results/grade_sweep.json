@@ -1,0 +1,91 @@
+{
+ "motor": "T-Motor IT'S 2306.5",
+ "settings": {
+  "battery_v": 7.4,
+  "gear_ratio": 8.0,
+  "wheel_radius_m": 0.035,
+  "mass_kg": 6.0,
+  "current_limit_a": 30.0,
+  "t_end": 120.0
+ },
+ "thermal": {
+  "rth_k_per_w": 2.0,
+  "cth_j_per_k": 8.0,
+  "t_amb_c": 25.0,
+  "t_max_c": 120.0
+ },
+ "rows": [
+  {
+   "grade_pct": 10.0,
+   "current_at_top_speed_a": 6.372374852927522,
+   "winding_end_c": 38.7233972798654,
+   "overheat_at_s": null,
+   "top_speed_kmh": 17.0592546954361,
+   "fold_peak_speed_kmh": 17.0592546954361,
+   "fold_top_speed_kmh": 17.0592546954361,
+   "fold_winding_max_c": 39.18871378124848,
+   "foldback_at_s": null,
+   "fold_stalled": false
+  },
+  {
+   "grade_pct": 15.0,
+   "current_at_top_speed_a": 8.693107033801901,
+   "winding_end_c": 51.76854097631994,
+   "overheat_at_s": null,
+   "top_speed_kmh": 15.808550309297008,
+   "fold_peak_speed_kmh": 15.935354893329189,
+   "fold_top_speed_kmh": 15.808550309297008,
+   "fold_winding_max_c": 51.76854097631994,
+   "foldback_at_s": null,
+   "fold_stalled": false
+  },
+  {
+   "grade_pct": 20.0,
+   "current_at_top_speed_a": 10.95823234632003,
+   "winding_end_c": 70.31756245463136,
+   "overheat_at_s": null,
+   "top_speed_kmh": 14.38021362314692,
+   "fold_peak_speed_kmh": 14.810336366219994,
+   "fold_top_speed_kmh": 14.38021362314692,
+   "fold_winding_max_c": 70.31756245463136,
+   "foldback_at_s": null,
+   "fold_stalled": false
+  },
+  {
+   "grade_pct": 25.0,
+   "current_at_top_speed_a": 13.152251713360801,
+   "winding_end_c": 95.7659767007772,
+   "overheat_at_s": null,
+   "top_speed_kmh": 12.693260280351017,
+   "fold_peak_speed_kmh": 13.68803303144575,
+   "fold_top_speed_kmh": 12.693260280351017,
+   "fold_winding_max_c": 95.7659767007772,
+   "foldback_at_s": null,
+   "fold_stalled": false
+  },
+  {
+   "grade_pct": 30.0,
+   "current_at_top_speed_a": 15.262875110582296,
+   "winding_end_c": 130.26648259522935,
+   "overheat_at_s": 48.60699999997742,
+   "top_speed_kmh": 10.631342583673458,
+   "fold_peak_speed_kmh": 12.578254788488355,
+   "fold_top_speed_kmh": 0.0,
+   "fold_winding_max_c": 120.00040437440747,
+   "foldback_at_s": 48.60699999997742,
+   "fold_stalled": true
+  },
+  {
+   "grade_pct": 40.0,
+   "current_at_top_speed_a": 19.21298401899012,
+   "winding_end_c": 242.2117106387491,
+   "overheat_at_s": 14.876999999997194,
+   "top_speed_kmh": 4.559894278932601,
+   "fold_peak_speed_kmh": 10.428557849934919,
+   "fold_top_speed_kmh": 0.0,
+   "fold_winding_max_c": 120.00078771481179,
+   "foldback_at_s": 14.876999999997194,
+   "fold_stalled": true
+  }
+ ]
+}

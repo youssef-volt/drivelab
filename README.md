@@ -411,7 +411,7 @@ the hill instead, which is what the motor can actually do:
 
 | road grade | without fold-back: top speed | winding after 120 s | with fold-back: peak speed | with fold-back: at 120 s | winding peak |
 | --- | --- | --- | --- | --- | --- |
-| 10% | 17.1 km/h | 39.2 C | 17.1 km/h | 17.1 km/h | 39.2 C |
+| 10% | 17.1 km/h | 38.7 C | 17.1 km/h | 17.1 km/h | 39.2 C |
 | 20% | 14.4 km/h | 70.3 C | 14.8 km/h | 14.4 km/h | 70.3 C |
 | 25% | 12.7 km/h | 95.8 C | 13.7 km/h | 12.7 km/h | 95.8 C |
 | 30% | 10.6 km/h | 130.3 C | 12.6 km/h | 0.0 km/h, stalled | 120.0 C |
@@ -423,6 +423,10 @@ car peaks at 12.6 km/h and then loses speed until it stops. The 40% row is the s
 The clamp current is the continuous rating at the hot resistance, which is the current that holds
 that temperature by construction, so the folded winding settles at the limit rather than
 oscillating around it.
+
+Both tables are checked against `results/grade_sweep.json` by the test suite, cell by cell, so a
+hand-edited number fails rather than ageing quietly. The sweep is rebuilt by `python3
+tools/grade_sweep.py`.
 
 This is a first-order stand-in for protection, not a model of one. A real controller integrates the
 measured temperature, has hysteresis and a fold-back ramp, and usually derates the driver as well as
@@ -456,10 +460,13 @@ python3 -m drivelab gear --target 30 40 50
 # 3e. which fitted groups are usable, and which bars say so
 python3 -m drivelab audit --fit results/fit_results.json
 
+# 3f. the two grade tables, from the simulation that produces them
+python3 tools/grade_sweep.py
+
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 42 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 43 of them
 python3 tests/test_drivelab.py
 ```
 

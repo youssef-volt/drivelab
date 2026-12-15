@@ -576,6 +576,49 @@ def test_the_thermal_transcript_has_no_stray_percent():
     assert "Copper gains 0.4% per degree" in out
 
 
+def test_the_readme_grade_tables_match_the_committed_sweep():
+    """Both grade tables are hand-pasted numbers; check them against results/grade_sweep.json."""
+    import json, re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "grade_sweep.json")) as fh:
+        rep = json.load(fh)
+    by = {r["grade_pct"]: r for r in rep["rows"]}
+    text = open(os.path.join(root, "README.md")).read()
+
+    def rows_after(header):
+        start = text.index(header)
+        block = text[start:].split("\n\n")[0]
+        lines = [l for l in block.splitlines() if l.startswith("|")]
+        return [l for l in lines[2:]]
+
+    bad = []
+    for line in rows_after("| road grade | current at top speed | winding after 120 s |"):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        grade = float(cells[0].rstrip("%"))
+        r = by[grade]
+        if abs(float(cells[1].split()[0]) - r["current_at_top_speed_a"]) > 0.05:
+            bad.append((grade, "current", cells[1], r["current_at_top_speed_a"]))
+        if abs(float(cells[2].split()[0]) - r["winding_end_c"]) > 0.05:
+            bad.append((grade, "winding", cells[2], r["winding_end_c"]))
+        want = "no" if r["overheat_at_s"] is None else "%.1f s" % r["overheat_at_s"]
+        if cells[3] != want:
+            bad.append((grade, "overheat", cells[3], want))
+
+    for line in rows_after("| road grade | without fold-back: top speed |"):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        grade = float(cells[0].rstrip("%"))
+        r = by[grade]
+        pairs = [(1, "top_speed_kmh", cells[1]), (2, "winding_end_c", cells[2]),
+                 (3, "fold_peak_speed_kmh", cells[3]), (4, "fold_top_speed_kmh", cells[4]),
+                 (5, "fold_winding_max_c", cells[5])]
+        for idx, key, cell in pairs:
+            if abs(float(cell.split()[0]) - r[key]) > 0.05:
+                bad.append((grade, key, cell, r[key]))
+        if r["fold_stalled"] and "stalled" not in cells[4]:
+            bad.append((grade, "stalled flag missing", cells[4], r["fold_top_speed_kmh"]))
+    assert not bad, bad
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
