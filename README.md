@@ -229,6 +229,18 @@ in this dataset it is worth quoting to about ten, and the launch time moves with
 honest resolution of the simulated side, and it is a consequence of the fit rather than of the
 vehicle model: the same car model given a well-determined motor reproduces to 4%.
 
+The envelope uses only grid points with positive, finite `Ke` and `R`. A poorly constrained fit can
+produce nonphysical trial values: for example, rank 38 excludes 10 of the 25 grid points rather than
+mistaking a negative resistance for a motor that cannot accelerate. The command reports the number
+of physical points that reach the requested target. The time range includes only those points.
+
+```bash
+python3 -m drivelab sensitivity --rank 38 --target 7
+```
+
+This is a sensitivity grid using marginal standard errors, not a confidence interval. It does not
+account for correlations between fitted parameters, or for model error on a real vehicle.
+
 ## Which of the 51 groups are usable
 
 The report above shows the best twelve and the worst five. That answers "how good is the best
@@ -466,7 +478,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 43 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 46 of them
 python3 tests/test_drivelab.py
 ```
 

@@ -314,6 +314,34 @@ def test_the_sensitivity_envelope_contains_the_fitted_point():
     assert "top speed" in md and "spread" in md
 
 
+def test_sensitivity_excludes_nonphysical_points_instead_of_counting_stalls():
+    row = {"motor": "m", "Ke": 0.00584, "R_mohm": 160.0, "Ke_rel_se": 0.02, "R_rel_se": 1.2}
+    rep = sensitivity.report(row)
+    assert rep["grid_points_simulated"] == 15
+    assert rep["grid_points_excluded_nonphysical"] == 10
+    assert rep["top_speed_kmh_min"] > 0.0
+    assert all(r["top_speed_kmh"] is None for r in rep["rows"] if r["R_ohm"] <= 0)
+
+
+def test_sensitivity_reports_actual_target_and_unreached_grid_points():
+    row = {"motor": "m", "Ke": 0.00584, "R_mohm": 160.0, "Ke_rel_se": 0.02, "R_rel_se": 0.03}
+    rep = sensitivity.report(row, target_speed_mps=20.5, mass_kg=2.0)
+    assert rep["car"]["target_speed_mps"] == 20.5 and rep["car"]["mass_kg"] == 2.0
+    assert rep["grid_points_reaching_target"] == 0
+    assert rep["t_to_target_s_min"] is None
+    assert "0 to 20.5 m/s" in sensitivity.to_markdown(rep)
+
+
+def test_sensitivity_missing_standard_error_is_not_treated_as_zero():
+    row = {"motor": "m", "Ke": 0.00584, "R_mohm": 160.0, "Ke_rel_se": 0.02}
+    try:
+        sensitivity.report(row)
+    except ValueError as e:
+        assert "both fit standard errors" in str(e)
+    else:
+        raise AssertionError("a missing uncertainty must not imply a fixed parameter")
+
+
 def audit_row(motor="m", resid_mv=10.0, v_max=24.0, v_min=23.5, ke_se=0.01, r_se=0.02,
               err=1.0, corr=0.0, resid_max_mv=None, n_train=30, n_test=10):
     """A fit_results-shaped row, so the audit can be exercised without the dataset."""

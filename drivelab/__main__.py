@@ -52,7 +52,7 @@ def cmd_sensitivity(args):
     """Push the fit's own uncertainty through the vehicle simulation."""
     with open(args.fit) as fh:
         rows = json.load(fh)["rows"]
-    if args.rank >= len(rows):
+    if not 0 <= args.rank < len(rows):
         raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
     row = dict(rows[args.rank])
     row["rank"] = args.rank
@@ -60,7 +60,10 @@ def cmd_sensitivity(args):
                              ("wheel_radius_m", args.wheel), ("mass_kg", args.mass),
                              ("current_limit_a", args.current),
                              ("target_speed_mps", args.target)) if v is not None}
-    rep = sensitivity.report(row, **car)
+    try:
+        rep = sensitivity.report(row, **car)
+    except ValueError as e:
+        raise SystemExit(f"cannot run sensitivity: {e}") from None
     if args.json:
         print(json.dumps(rep, indent=1))
         return rep
