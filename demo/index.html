@@ -48,6 +48,7 @@
     <div class="row"><span>bench fit error</span><span id="fiterr">—</span></div>
     <div class="row"><span>usable for a car number</span><span id="usable">—</span></div>
     <label for="v">battery (V)</label><input id="v" type="range" min="3.7" max="25" step="0.1" value="11.1"><div class="row"><span>3.7</span><span id="vv">11.1</span></div>
+    <label for="rp">pack resistance (mOhm, assumed)</label><input id="rp" type="range" min="0" max="80" step="5" value="0"><div class="row"><span>0</span><span id="rpv">0</span></div>
     <label for="g">gear ratio (motor : wheel)</label><input id="g" type="range" min="1" max="20" step="0.1" value="6"><div class="row"><span>1</span><span id="gv">6.0</span></div>
     <label for="w">wheel radius (m)</label><input id="w" type="range" min="0.015" max="0.08" step="0.001" value="0.035"><div class="row"><span>15 mm</span><span id="wv">35 mm</span></div>
     <label for="m">vehicle mass (kg)</label><input id="m" type="range" min="0.3" max="8" step="0.1" value="1.2"><div class="row"><span>0.3</span><span id="mv">1.2</span></div>
@@ -73,7 +74,7 @@
     <label for="tgear">gear ratio for the search (motor : wheel)</label>
     <input id="tgear" type="range" min="1" max="20" step="0.1" value="6">
     <div class="row"><span>1</span><span id="tgearv">6.0</span></div>
-    <p class="note">Battery, wheel radius, mass and current limit come from the sliders above, so this answers the question for the car you set there.</p>
+    <p class="note">Battery, pack resistance, wheel radius, mass and current limit come from the sliders above, so this answers the question for the car you set there.</p>
   </div>
   <div>
     <div class="row" style="margin-bottom:8px"><span>fitted motors that reach it</span><span id="nreach">—</span></div>
@@ -116,7 +117,7 @@ function simulate(motor, p) {
   const trace = [];
   while (t < tEnd) {
     const wm = v / p.wheel * p.gear;
-    const iAvail = (p.v - motor.Ke * wm) / motor.R;
+    const iAvail = (p.v - motor.Ke * wm) / (motor.R + p.rpack);
     const i = Math.max(0, Math.min(p.current, iAvail));
     const torque = motor.Ke * i;
     let f = torque * p.gear * 0.9 / p.wheel;
@@ -131,7 +132,7 @@ function simulate(motor, p) {
     if (Math.round(t * 100) % 5 === 0) trace.push([t, v * 3.6]);
   }
   const wm = v / p.wheel * p.gear;
-  const iTop = Math.max(0, Math.min(p.current, (p.v - motor.Ke * wm) / motor.R));
+  const iTop = Math.max(0, Math.min(p.current, (p.v - motor.Ke * wm) / (motor.R + p.rpack)));
   return { top: v * 3.6, t10, iTop, trace, traction };
 }
 
@@ -209,7 +210,7 @@ function updatePicker() {
   const target = +el('tspeed').value, gear = +el('tgear').value;
   el('tspeedv').textContent = target;
   el('tgearv').textContent = gear.toFixed(1);
-  const p = { v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value };
+  const p = { v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000 };
   const hits = [];
   MOTORS.forEach((m) => {
     const r = simulate(m, p);
@@ -228,10 +229,11 @@ function updatePicker() {
 
 function update() {
   const m = MOTORS[+sel.value];
-  const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value };
+  const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000 };
   el('vv').textContent = p.v.toFixed(1); el('gv').textContent = p.gear.toFixed(1);
   el('wv').textContent = Math.round(p.wheel*1000) + ' mm'; el('mv').textContent = p.mass.toFixed(1);
   el('iv').textContent = p.current;
+  el('rpv').textContent = Math.round(p.rpack * 1000);
   el('fiterr').textContent = m.e.toFixed(1) + '% speed, ' + m.ec.toFixed(2) + ' A';
   const usable = el('usable');
   usable.textContent = m.bad.length ? 'no, fails ' + m.bad.join(', ') : 'yes, all five bars';
@@ -242,8 +244,8 @@ function update() {
   el('itop').textContent = r.iTop.toFixed(1) + ' A';
   draw(r.trace, m.m);
 }
-['motor','v','g','w','m','i'].forEach(id => { el(id).addEventListener('input', update); });
-['tspeed','tgear','v','w','m','i'].forEach(id => { el(id).addEventListener('input', updatePicker); });
+['motor','v','g','w','m','i','rp'].forEach(id => { el(id).addEventListener('input', update); });
+['tspeed','tgear','v','w','m','i','rp'].forEach(id => { el(id).addEventListener('input', updatePicker); });
 update();
 updatePicker();
 </script>

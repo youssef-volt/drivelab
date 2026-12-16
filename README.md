@@ -34,7 +34,7 @@ drivelab does two things and refuses to blur them.
 
 ## The demo
 
-`demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, gear, wheel, mass and current-limit sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
+`demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, pack-resistance, gear, wheel, mass and current-limit sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
 
 It also answers the question the other way round. Set a target top speed and a gear ratio and it runs the simulation over all 51 fitted motors, lists the ones that reach it, and prints each one's held-out bench error next to the answer: a motor that reaches 40 km/h but whose model is off by 20% is a worse answer than one that reaches it with a 1% model, and the table says which is which.
 
