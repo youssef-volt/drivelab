@@ -915,6 +915,49 @@ def test_the_layout_block_lists_every_module_and_tool():
     assert not missing, missing
 
 
+def test_every_image_here_has_a_command_that_writes_it():
+    """A figure nobody can rebuild is a picture, not a result.
+
+    The demo screenshot sat a day behind the page it shows, because nothing tied it to a command.
+    Every image in results/ and every image the README displays now has to be named by a builder in
+    the reproduce block, or be a hand-drawn SVG that says it is one.
+    """
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    block = text.split("## Reproduce it", 1)[1].split("```", 2)[1]
+    builders = {
+        "audit.png": "tools/make_figures.py",
+        "error_landscape.png": "tools/make_figures.py",
+        "gear_map.png": "tools/make_figures.py",
+        "gear_sweep.gif": "tools/make_figures.py",
+        "thermal_derating.png": "tools/make_figures.py",
+        "validation.png": "tools/make_figures.py",
+        "fit_plot.png": "python3 -m drivelab fit",
+        "vehicle_plot.png": "python3 -m drivelab sim",
+        "thermal_sim.png": "python3 -m drivelab sim",
+        "demo_screenshot.png": "tools/make_screenshot.py",
+    }
+    shown = sorted(set(re.findall(r'src="((?:results|docs)/[^"]+)"', text)))
+    assert shown, "the README shows no local images"
+    for rel in shown:
+        path = os.path.join(root, rel)
+        assert os.path.exists(path), rel
+        name = os.path.basename(rel)
+        if rel.startswith("docs/"):
+            assert open(path, encoding="utf-8").read(400).lstrip().startswith("<svg"), rel
+            continue
+        assert name in builders, "%s has no builder in this test" % name
+        assert builders[name] in block, "%s is built by %r, which the reproduce block does not run" % (name, builders[name])
+    # and nothing under results/ may be an image without a documented way to make it
+    for name in sorted(os.listdir(os.path.join(root, "results"))):
+        if not name.endswith((".png", ".gif")):
+            continue
+        assert name in builders, "%s is committed with no builder" % name
+        assert builders[name] in block, name
+
+
 def test_the_readme_states_the_number_of_tests_it_actually_has():
     """The reproduce block quotes a count; adding a test without editing it is the easy drift."""
     import os

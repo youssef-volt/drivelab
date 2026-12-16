@@ -40,7 +40,7 @@ It also answers the question the other way round. Set a target top speed and a g
 
 That table also carries the audit's verdict, because a small held-out error is not the whole story: the best-fitting motor in it fails the `Ke` bar, so its car number rests on a parameter the fit pins to worse than 10%, and the column says so in place of a tick. The motor picker shows the same verdict for whichever motor is selected, so the page never quotes a car number without saying whether the model behind it survived the audit.
 
-The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, so the picture cannot drift away from the page it links to.
+The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, and it is step 5 of the reproduce block. Run it after any change to the page: this picture drifted once already, sitting a day behind a slider the page had gained, and a test now holds every image here to a command in that block.
 
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace, the motor search table and the measured fit table" width="760"></a>
@@ -556,7 +556,11 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 62 of them
+# 5. rebuild the demo page and the screenshot the README shows
+python3 tools/build_demo.py
+python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
+
+# 6. tests, no pytest needed: every test_* function in the file runs, 63 of them
 python3 tests/test_drivelab.py
 ```
 
