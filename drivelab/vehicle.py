@@ -11,6 +11,78 @@ G = 9.81
 RHO_AIR = 1.225
 
 
+#: the assumptions a reader can argue with, and the two the car's numbers depend on most
+ASSUMPTIONS = ("crr", "cd", "area_m2", "drivetrain_eff", "traction_mu")
+
+
+def assumption_sweep(motor, base, factors=(-0.2, 0.2), keys=ASSUMPTIONS):
+    """How far each vehicle assumption moves the answer, one at a time.
+
+    Every number the car section reports is produced by an assumption: rolling resistance, drag
+    coefficient, frontal area, drivetrain efficiency, traction. None of them was measured on this
+    car. This moves one at a time by each factor and reports what happens to the top speed and the
+    0-10 m/s time, so a reader can see which of them the answer is actually sensitive to instead of
+    being told that everything is uncertain.
+
+    ``base`` is the keyword arguments of the run being tested; the function fills in the rest.
+    """
+    def run(over):
+        kw = dict(base)
+        kw.update(over)
+        return simulate(motor, **kw)
+
+    ref = run({})
+    rows = []
+    for key in keys:
+        for f in factors:
+            if key not in base:
+                continue
+            over = {key: base[key] * (1.0 + f)}
+            r = run(over)
+            t10 = r["simulated_0_to_target_s"]
+            rows.append({
+                "assumption": key, "factor": f, "value": over[key],
+                "top_kmh": r["simulated_top_speed_kmh"],
+                "top_delta_pct": 100.0 * (r["simulated_top_speed_kmh"]
+                                          - ref["simulated_top_speed_kmh"])
+                / ref["simulated_top_speed_kmh"] if ref["simulated_top_speed_kmh"] else 0.0,
+                "t10_s": t10,
+                "t10_delta_pct": (100.0 * (t10 - ref["simulated_0_to_target_s"])
+                                  / ref["simulated_0_to_target_s"]
+                                  if (t10 and ref["simulated_0_to_target_s"]) else None),
+            })
+    return {"reference_top_kmh": ref["simulated_top_speed_kmh"],
+            "reference_t10_s": ref["simulated_0_to_target_s"], "rows": rows}
+
+
+def assumption_markdown(rep):
+    lines = ["| assumption | change | value | top speed | change | 0-10 m/s | change |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        t10 = "never" if r["t10_s"] is None else "%.2f s" % r["t10_s"]
+        dt10 = "-" if r["t10_delta_pct"] is None else "%+.1f%%" % r["t10_delta_pct"]
+        lines.append("| %s | %+.0f%% | %.3g | %.2f km/h | %+.1f%% | %s | %s |"
+                     % (r["assumption"], 100.0 * r["factor"], r["value"], r["top_kmh"],
+                        r["top_delta_pct"], t10, dt10))
+    rows = rep["rows"]
+    top = max(rows, key=lambda r: abs(r["top_delta_pct"]))
+    acc = max((r for r in rows if r["t10_delta_pct"] is not None),
+              key=lambda r: abs(r["t10_delta_pct"]))
+    lines.append("")
+    lines.append(
+        "Reference run %.2f km/h and %s to 10 m/s. The two columns have different levers, and that "
+        "is the point. Top speed is barely moved by any of these assumptions - the largest, %s at "
+        "%+.0f%%, is worth %.1f%% - because at the top the car is limited by the motor's back-EMF "
+        "and the bus, not by the air. The 0-10 m/s time is a different story: %s at %+.0f%% moves it "
+        "%.1f%%, because the launch is traction-limited and that coefficient is a guess. So the "
+        "number to argue about is the one in the second column, not the drag model."
+        % (rep["reference_top_kmh"],
+           "never" if rep["reference_t10_s"] is None else "%.2f s" % rep["reference_t10_s"],
+           top["assumption"], 100.0 * top["factor"], top["top_delta_pct"],
+           acc["assumption"], 100.0 * acc["factor"], acc["t10_delta_pct"]))
+    return "\n".join(lines)
+
+
 def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,

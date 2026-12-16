@@ -48,6 +48,30 @@ def cmd_fit(args):
     return rows
 
 
+def cmd_assumptions(args):
+    """Move each vehicle assumption on its own and say what it costs the car."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if not 0 <= args.rank < len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = {"battery_v": args.battery, "gear_ratio": args.gear,
+            "wheel_radius_m": args.wheel, "mass_kg": args.mass,
+            "current_limit_a": args.current, "target_speed_mps": args.target,
+            "crr": 0.02, "cd": 0.9, "area_m2": 0.05,
+            "drivetrain_eff": 0.9, "traction_mu": 0.9}
+    rep = vehicle.assumption_sweep(motor, base, factors=(-args.factor, args.factor))
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.assumption_markdown(rep))
+    print("")
+    print("Rolling resistance, drag, area, drivetrain efficiency and traction are all assumptions; "
+          "none of them was measured on a car. `sensitivity` does the same for the fit's own error.")
+    return rep
+
+
 def cmd_sensitivity(args):
     """Push the fit's own uncertainty through the vehicle simulation."""
     with open(args.fit) as fh:
@@ -242,6 +266,20 @@ def main():
     sn.add_argument("--target", type=float, default=None)
     sn.add_argument("--json", action="store_true")
     sn.set_defaults(func=cmd_sensitivity)
+
+    asm = sub.add_parser("assumptions", help="how far each vehicle assumption moves the car")
+    asm.add_argument("--fit", default="results/fit_results.json")
+    asm.add_argument("--rank", type=int, default=0)
+    asm.add_argument("--battery", type=float, default=11.1)
+    asm.add_argument("--gear", type=float, default=6.0)
+    asm.add_argument("--wheel", type=float, default=0.035)
+    asm.add_argument("--mass", type=float, default=1.2)
+    asm.add_argument("--current", type=float, default=30.0)
+    asm.add_argument("--target", type=float, default=10.0)
+    asm.add_argument("--factor", type=float, default=0.2,
+                     help="how far to move each assumption, as a fraction")
+    asm.add_argument("--json", action="store_true")
+    asm.set_defaults(func=cmd_assumptions)
 
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")

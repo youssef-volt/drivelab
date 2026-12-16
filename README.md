@@ -276,6 +276,38 @@ the shape of the effect, not a claim about a particular pack. Forty milliohms is
 small 3S pack plus its connector and wiring looks like, and it is a guess this repository cannot
 check.
 
+### Which assumption the answer actually leans on
+
+Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
+frontal area, drivetrain efficiency, traction. None of them was measured on a car. Rather than say
+"it is all uncertain", `assumptions` moves one at a time by 20% and reports what the car does:
+
+```bash
+python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
+```
+
+```
+| assumption | change | value | top speed | change | 0-10 m/s | change |
+| --- | --- | --- | --- | --- | --- | --- |
+| crr | -20% | 0.016 | 37.86 km/h | +0.1% | 1.33 s | -0.5% |
+| crr | +20% | 0.024 | 37.80 km/h | -0.1% | 1.35 s | +0.6% |
+| cd | -20% | 0.72 | 38.19 km/h | +1.0% | 1.30 s | -2.8% |
+| cd | +20% | 1.08 | 37.48 km/h | -0.9% | 1.39 s | +3.4% |
+| area_m2 | -20% | 0.04 | 38.19 km/h | +1.0% | 1.30 s | -2.8% |
+| area_m2 | +20% | 0.06 | 37.48 km/h | -0.9% | 1.39 s | +3.4% |
+| drivetrain_eff | -20% | 0.72 | 37.36 km/h | -1.2% | 1.44 s | +7.2% |
+| drivetrain_eff | +20% | 1.08 | 38.15 km/h | +0.9% | 1.30 s | -2.8% |
+| traction_mu | -20% | 0.72 | 37.83 km/h | +0.0% | 1.69 s | +25.9% |
+| traction_mu | +20% | 1.08 | 37.83 km/h | +0.0% | 1.14 s | -15.4% |
+
+Reference run 37.83 km/h and 1.34 s to 10 m/s. The two columns have different levers, and that is the point. Top speed is barely moved by any of these assumptions - the largest, drivetrain_eff at -20%, is worth -1.2% - because at the top the car is limited by the motor's back-EMF and the bus, not by the air. The 0-10 m/s time is a different story: traction_mu at -20% moves it 25.9%, because the launch is traction-limited and that coefficient is a guess. So the number to argue about is the one in the second column, not the drag model.
+```
+
+Two things follow from that. The top speed is robust to the vehicle assumptions and fragile for a
+different reason, the fit's own error, which `sensitivity` reports at 4% on the best motor and 20% on
+a typical one: the aerodynamics are not what to argue about. And the acceleration time is a traction
+number, so anyone quoting 0-10 m/s from this repository is quoting the guess in `traction_mu`.
+
 ## Which of the 51 groups are usable
 
 The report above shows the best twelve and the worst five. That answers "how good is the best
@@ -537,6 +569,9 @@ python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 \
 # 3b. how far the fit's own error moves that car's numbers
 python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 
+# 3b2. and how far each vehicle assumption moves them, one at a time
+python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
+
 # 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
@@ -565,7 +600,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 64 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 66 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -584,7 +619,9 @@ Requires Python 3.10+, numpy and matplotlib.
   somewhere else in that plane, and nothing in this repository measures a car.
 - **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. What does account for it is that the group's own rows disagree: its three propellers imply back-EMF constants 3.0x apart, and the per-propeller spread tracks the error over the dataset (rank correlation 0.71; median error 30.6% above 1.5x, 6.8% at or below it). Why those rows disagree is not in the dataset.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
-- **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
+- **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top
+  speed are what the assumptions produce, nothing more. `assumptions` prices them one at a time:
+  the top speed moves 1.2% at most, the 0-10 m/s time moves 26% on the traction coefficient alone.
 - **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.
 - **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,

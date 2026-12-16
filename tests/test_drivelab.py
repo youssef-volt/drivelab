@@ -915,6 +915,42 @@ def test_the_layout_block_lists_every_module_and_tool():
     assert not missing, missing
 
 
+def test_the_assumption_sweep_finds_the_levers_it_claims():
+    """Top speed must be insensitive and the launch traction-limited, or the README is wrong."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = {"battery_v": 11.1, "gear_ratio": 6.0, "wheel_radius_m": 0.035, "mass_kg": 1.2,
+            "current_limit_a": 30.0, "target_speed_mps": 10.0, "crr": 0.02, "cd": 0.9,
+            "area_m2": 0.05, "drivetrain_eff": 0.9, "traction_mu": 0.9}
+    rep = vehicle.assumption_sweep(motor, base)
+    rows = rep["rows"]
+    assert abs(rep["reference_top_kmh"] - 37.83) < 0.05, rep["reference_top_kmh"]
+    assert abs(rep["reference_t10_s"] - 1.342) < 0.01, rep["reference_t10_s"]
+    # no vehicle assumption moves the top speed by more than 1.5%
+    assert max(abs(r["top_delta_pct"]) for r in rows) < 1.5, [
+        (r["assumption"], r["top_delta_pct"]) for r in rows]
+    # and the launch is traction-limited: mu is the biggest lever on 0-10 by a wide margin
+    worst = max((r for r in rows if r["t10_delta_pct"] is not None),
+                key=lambda r: abs(r["t10_delta_pct"]))
+    assert worst["assumption"] == "traction_mu", worst
+    assert abs(worst["t10_delta_pct"]) > 20.0, worst["t10_delta_pct"]
+
+
+def test_the_readme_carries_the_assumption_table_verbatim():
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = {"battery_v": 11.1, "gear_ratio": 6.0, "wheel_radius_m": 0.035, "mass_kg": 1.2,
+            "current_limit_a": 30.0, "target_speed_mps": 10.0, "crr": 0.02, "cd": 0.9,
+            "area_m2": 0.05, "drivetrain_eff": 0.9, "traction_mu": 0.9}
+    md = vehicle.assumption_markdown(vehicle.assumption_sweep(motor, base))
+    text = open(os.path.join(root, "README.md")).read()
+    assert md in text
+
+
 def test_every_image_here_has_a_command_that_writes_it():
     """A figure nobody can rebuild is a picture, not a result.
 
