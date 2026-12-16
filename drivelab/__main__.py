@@ -120,7 +120,8 @@ def cmd_sim(args):
                            current_limit_a=args.current, target_speed_mps=args.target,
                            t_end=args.t_end, grade_pct=args.grade, thermal=therm,
                            foldback=args.foldback, foldback_tau_s=args.foldback_tau,
-                           foldback_release_k=args.foldback_release)
+                           foldback_release_k=args.foldback_release,
+                           pack_resistance_ohm=args.pack_resistance / 1000.0)
     os.makedirs(args.out, exist_ok=True)
     sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
     with open(os.path.join(args.out, sim_name), "w") as fh:
@@ -266,6 +267,8 @@ def main():
     s.add_argument("--current", type=float, default=25.0)
     s.add_argument("--target", type=float, default=20.0)
     s.add_argument("--t-end", type=float, default=60.0, help="run length, s")
+    s.add_argument("--pack-resistance", type=float, default=0.0,
+                   help="pack plus wiring resistance, mOhm, so the bus sags under load (assumed)")
     s.add_argument("--grade", type=float, default=0.0, help="road grade in percent, positive uphill")
     s.add_argument("--thermal", action="store_true",
                    help="integrate the winding temperature and report when it passes the limit")

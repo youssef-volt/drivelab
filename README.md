@@ -249,6 +249,31 @@ python3 -m drivelab sensitivity --rank 38 --target 7
 This is a sensitivity grid using marginal standard errors, not a confidence interval. It does not
 account for correlations between fitted parameters, or for model error on a real vehicle.
 
+### What a pack that sags under load costs
+
+Every number above holds the bus at its open-circuit voltage, which is what a bench supply does and
+what no battery does. The pack, its connector and the wiring drop `i * R_pack`, so the voltage the
+winding sees is `battery_v - i * R_pack` and the current that flows is `(battery_v - Ke*w) / (R + R_pack)`.
+`--pack-resistance` adds that, in milliohms, and it is **assumed** rather than measured: it is off by
+default, so every number elsewhere in this repository is unchanged.
+
+```bash
+python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 --wheel 0.035 \
+        --mass 1.2 --current 30 --target 10 --pack-resistance 20
+```
+
+| pack resistance | top speed | 0 to 10 m/s |
+| --- | --- | --- |
+| 0 mOhm (no sag) | 37.8 km/h | 1.34 s |
+| 20 mOhm | 37.6 km/h | 1.38 s |
+| 40 mOhm | 37.4 km/h | 1.44 s |
+
+The launch pays for it and the top speed barely notices, because the current is 30 A at the start
+and 3.6 A at the end: the same resistance is a 0.6 V drop at one and 0.07 V at the other. That is
+the shape of the effect, not a claim about a particular pack. Forty milliohms is roughly what a
+small 3S pack plus its connector and wiring looks like, and it is a guess this repository cannot
+check.
+
 ## Which of the 51 groups are usable
 
 The report above shows the best twelve and the worst five. That answers "how good is the best
@@ -486,7 +511,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 56 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 58 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -497,7 +522,7 @@ Requires Python 3.10+, numpy and matplotlib.
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
-- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses, no battery sag. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high

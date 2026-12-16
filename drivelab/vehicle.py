@@ -15,7 +15,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
              target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False,
-             foldback_tau_s=0.0, foldback_release_k=0.0):
+             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -65,7 +65,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     while t < t_end:
         w_motor = v / wheel_radius_m * gear_ratio
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
-        i_avail = (battery_v - Ke * w_motor) / R if R > 0 else 0.0
+        r_total = R + pack_resistance_ohm
+        i_avail = (battery_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
             if not engaged and t_wind >= th["t_max_c"]:
@@ -111,7 +112,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
                 pt["tw"] = round(t_wind, 2)
             trace.append(pt)
     w_motor = v / wheel_radius_m * gear_ratio
-    i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / R))
+    i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / (R + pack_resistance_ohm)))
     if foldback and i_cont is not None:
         i_top = min(i_top, i_fb)
     out = {
@@ -125,7 +126,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         "traction_limited_at_start": traction_limited,
         "trace": trace,
         "assumptions": {
-            "battery_v": battery_v, "gear_ratio": gear_ratio,
+            "battery_v": battery_v, "pack_resistance_ohm": pack_resistance_ohm,
+            "gear_ratio": gear_ratio,
             "wheel_radius_m": wheel_radius_m, "mass_kg": mass_kg,
             "current_limit_a": current_limit_a, "crr": crr, "cd": cd,
             "area_m2": area_m2, "drivetrain_eff": drivetrain_eff,

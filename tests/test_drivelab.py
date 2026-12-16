@@ -42,6 +42,48 @@ def test_physically_valid_rejects_nonsense():
     assert not ok
 
 
+def test_the_committed_vehicle_artifact_is_the_one_its_command_writes():
+    """The documented step 3 run has to reproduce results/vehicle_sim.json, key for key."""
+    import json
+    import subprocess
+    import sys
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    committed = json.load(open(os.path.join(root, "results", "vehicle_sim.json")))["result"]
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([sys.executable, "-m", "drivelab", "sim", "--fit",
+                        os.path.join(root, "results", "fit_results.json"),
+                        "--battery", "11.1", "--gear", "6", "--wheel", "0.035", "--mass", "1.2",
+                        "--current", "30", "--target", "10", "--out", tmp],
+                       cwd=root, check=True, capture_output=True)
+        fresh = json.load(open(os.path.join(tmp, "vehicle_sim.json")))["result"]
+    for key in ("simulated_top_speed_kmh", "peak_speed_kmh", "simulated_0_to_target_s",
+                "current_at_top_speed_a"):
+        assert fresh[key] == committed[key], (key, fresh[key], committed[key])
+    assert len(fresh["trace"]) == len(committed["trace"])
+
+
+def test_pack_resistance_sags_the_bus_and_obeys_the_voltage_equation():
+    """A pack that sags has to cost speed, and by the amount the voltage equation says."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    doc = json.load(open(os.path.join(root, "results", "fit_results.json")))
+    best = doc["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    kw = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+              current_limit_a=30.0, target_speed_mps=10.0, t_end=4.0)
+    clean = vehicle.simulate(motor, **kw)
+    sagged = vehicle.simulate(motor, pack_resistance_ohm=0.040, **kw)
+    assert sagged["simulated_top_speed_mps"] < clean["simulated_top_speed_mps"], (
+        sagged["simulated_top_speed_mps"], clean["simulated_top_speed_mps"])
+    assert clean["assumptions"]["pack_resistance_ohm"] == 0.0
+    # the current at any point is the one the sagged bus can push: (v - Ke w) / (R + R_pack)
+    p = sagged["trace"][-1]
+    w_motor = p["v"] / 0.035 * 6.0
+    want = (11.1 - motor["Ke"] * w_motor) / (motor["R_ohm"] + 0.040)
+    assert abs(min(30.0, max(0.0, want)) - p["i"]) < 0.02, (want, p["i"])   # the trace rounds
+
+
 def test_the_committed_demo_page_is_the_one_its_builder_writes():
     """The page in the repository has to be the page tools/build_demo.py produces from results/."""
     import subprocess
