@@ -915,6 +915,37 @@ def test_the_layout_block_lists_every_module_and_tool():
     assert not missing, missing
 
 
+def test_the_launch_is_traction_limited_for_most_of_it():
+    """The cap holds for 1.160 s of the 1.342 s to 10 m/s, and lets go at 33.16 km/h."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rows = vehicle.launch(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                          mass_kg=1.2, current_limit_a=30.0, target_speed_mps=10.0)
+    base = [r for r in rows if abs(r["traction_mu"] - 0.9) < 1e-9][0]
+    assert abs(base["zero_to_target_s"] - 1.342) < 0.01, base
+    assert abs(base["traction_limited_time_s"] - 1.160) < 0.01, base
+    assert abs(base["traction_release_speed_kmh"] - 33.16) < 0.05, base
+    assert base["traction_limited_time_s"] > 0.8 * base["zero_to_target_s"], base
+    speeds = [r["traction_release_speed_kmh"] for r in rows]
+    times = [r["zero_to_target_s"] for r in rows]
+    assert max(speeds) - min(speeds) < 3.5, speeds
+    assert (max(times) - min(times)) / min(times) > 0.4, times
+
+
+def test_traction_limited_at_start_is_the_first_step_not_the_last():
+    """The flag used to be read from the loop's last iteration and said False on a stuck launch."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    res = vehicle.simulate(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                           mass_kg=1.2, current_limit_a=30.0, target_speed_mps=10.0)
+    assert res["traction_limited_at_start"] is True, res["traction_limited_at_start"]
+    assert res["traction_limited_time_s"] > 1.0, res["traction_limited_time_s"]
+
+
 def test_the_assumption_sweep_finds_the_levers_it_claims():
     """Top speed must be insensitive and the launch traction-limited, or the README is wrong."""
     import json

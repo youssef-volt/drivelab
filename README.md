@@ -338,6 +338,47 @@ different reason, the fit's own error, which `sensitivity` reports at 4% on the 
 a typical one: the aerodynamics are not what to argue about. And the acceleration time is a traction
 number, so anyone quoting 0-10 m/s from this repository is quoting the guess in `traction_mu`.
 
+### Where a launch spends its time
+
+The traction cap is a force, the drive is a torque, and they cross somewhere in the launch. `launch`
+runs the same car at three traction coefficients and reports when the cap lets go, how long it was
+holding, and what the 0-10 m/s time costs at each:
+
+```bash
+python3 -m drivelab launch --fit results/fit_results.json --rank 0
+```
+
+```
+T-Motor IT'S 2306.5, 1.20 kg car, 6.0:1 gear, 35 mm wheel, 11.1 V battery, 30 A limit.
+The launch is a traction problem until the cap lets go, then a motor problem:
+
+| traction coefficient | 0 to 10 m/s | traction-limited | cap lets go at | vs 0.9 |
+| --- | --- | --- | --- | --- |
+| 0.70 | 1.742 s | 1.635 s | 34.66 km/h | +29.8% |
+| 0.90 | 1.342 s | 1.160 s | 33.16 km/h | +0.0% |
+| 1.10 | 1.118 s | 0.881 s | 31.64 km/h | -16.7% |
+
+The coefficient is a guess - nobody measured a tyre here - and the table says what the guess
+is worth: the cap holds for most of the run to 10 m/s, and moving mu by 20% either way moves
+that time by a sixth to a third. The cap lets go at a speed rather than a time, and that
+speed barely moves with mu, because it is where the motor's torque finally drops under the
+tyre's - which is why this assumption is a lever on the launch and not on the top speed.
+```
+
+At the default coefficient the cap holds for 1.160 s of the 1.342 s it takes to reach 10 m/s, so the
+first 86% of that launch is the tyre's answer and only the last 0.18 s is the motor's. The cap lets go
+at a speed rather than a time - 33.16 km/h - and that speed barely moves when the coefficient does
+(34.66 km/h at 0.70, 31.64 km/h at 1.10), because it is the point where the motor's torque finally
+falls under the tyre's. That is the mechanism behind the table above: a wrong `mu` changes how long
+the launch spends pinned at the cap, not where the cap releases, which is why it moves the 0-10 m/s
+time by a sixth to a third and the top speed by nothing at all.
+
+Writing this exposed a wrong number in the simulation. `simulate` reported
+`traction_limited_at_start`, and it read `False` on a launch that is traction-limited from its first
+millisecond, because the flag was taken from the loop's last iteration rather than its first. The
+field now records the first step. Nothing in the README or the tests read it, so no published number
+moved, but it was wrong, and it is the field a reader would reach for to check exactly this claim.
+
 ### The mass the car does not have
 
 Everything in this section treats the car as a point mass. Nothing in it turns: the rotor spins at the
@@ -674,7 +715,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 71 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 73 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -705,7 +746,9 @@ Requires Python 3.10+, numpy and matplotlib.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top
   speed are what the assumptions produce, nothing more. `assumptions` prices them one at a time:
-  the top speed moves 1.2% at most, the 0-10 m/s time moves 26% on the traction coefficient alone.
+  the top speed moves 1.2% at most, the 0-10 m/s time moves 26% on the traction coefficient alone. `launch`
+  splits that time: at the default coefficient the cap holds for 1.160 s of the 1.342 s to 10 m/s,
+  and it lets go at 33.16 km/h. The coefficient is still a guess nobody measured here.
 - **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.
 - **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
@@ -739,7 +782,7 @@ drivelab/audit.py           which fitted groups are usable, and which bars say s
 drivelab/gearing.py         which gear ratios reach a target speed, and the fastest one
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim, gear, thermal, sensitivity, audit
+drivelab/__main__.py        CLI: fit, sim, launch, gear, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/make_gif.py           rebuilds the gear-sweep animation from the same result files

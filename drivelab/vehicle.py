@@ -256,6 +256,9 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     v = 0.0
     v_peak = 0.0
     t = 0.0
+    traction_steps = 0
+    traction_release_mps = None
+    traction_at_start = None
     R = R_cold
     t_wind_max = t_wind if th else None
     t_case_max = t_case
@@ -285,6 +288,12 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         f_drive = torque * gear_ratio * drivetrain_eff / wheel_radius_m
         f_traction = traction_mu * mass_kg * G
         traction_limited = f_drive > f_traction
+        if traction_at_start is None:
+            traction_at_start = traction_limited
+        if traction_limited:
+            traction_steps += 1
+        elif traction_steps and traction_release_mps is None:
+            traction_release_mps = v
         f_drive = min(f_drive, f_traction)
         f_roll = crr * mass_kg * G
         f_grade = mass_kg * G * math.sin(math.atan(grade_pct / 100.0))
@@ -336,7 +345,11 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         "simulated_0_to_target_s": t_target,
         "target_speed_mps": target_speed_mps,
         "current_at_top_speed_a": i_top,
-        "traction_limited_at_start": traction_limited,
+        "traction_limited_at_start": bool(traction_at_start),
+        "traction_limited_time_s": round(traction_steps * dt, 4),
+        "traction_release_speed_mps": traction_release_mps,
+        "traction_release_speed_kmh": (None if traction_release_mps is None
+                                       else round(traction_release_mps * 3.6, 2)),
         "effective_mass_kg": m_eff,
         "inertia_mass_kg": inertia_mass_kg,
         "trace": trace,
@@ -376,6 +389,54 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
 
 #: grades to visit for the hold question, percent
 HOLD_GRADES = (0.0, 10.0, 20.0, 30.0, 40.0)
+
+
+LAUNCH_MU = (0.7, 0.9, 1.1)
+
+
+def launch(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, current_limit_a,
+           target_speed_mps=10.0, mus=LAUNCH_MU, **kw):
+    """Where a launch spends its time: on the traction cap or on the motor.
+
+    The point mass has a friction circle the drive can exceed at low speed, so the first part of a
+    launch is the tyre's answer and the rest is the motor's. This runs the same car at several
+    traction coefficients and reports when the cap lets go, how long it was holding, and what the
+    0-to-target time costs at each - which is the assumption the README says moves the time by 26%.
+    """
+    rows = []
+    for mu in mus:
+        res = simulate(motor, battery_v=battery_v, gear_ratio=gear_ratio,
+                       wheel_radius_m=wheel_radius_m, mass_kg=mass_kg,
+                       current_limit_a=current_limit_a, traction_mu=mu,
+                       target_speed_mps=target_speed_mps, **kw)
+        rows.append({"traction_mu": mu,
+                     "zero_to_target_s": res["simulated_0_to_target_s"],
+                     "traction_limited_time_s": res["traction_limited_time_s"],
+                     "traction_release_speed_mps": res["traction_release_speed_mps"],
+                     "traction_release_speed_kmh": res["traction_release_speed_kmh"],
+                     "traction_limited_at_start": res["traction_limited_at_start"]})
+    base = next((r for r in rows if abs(r["traction_mu"] - 0.9) < 1e-9), rows[0])
+    for r in rows:
+        r["vs_default_pct"] = (None if not base["zero_to_target_s"] or
+                               r["zero_to_target_s"] is None else
+                               round(100.0 * (r["zero_to_target_s"] / base["zero_to_target_s"] - 1.0), 1))
+    return rows
+
+
+def launch_markdown(rows, target_speed_mps=10.0):
+    lines = ["| traction coefficient | 0 to %.0f m/s | traction-limited | cap lets go at | vs 0.9 |"
+             % target_speed_mps,
+             "| --- | --- | --- | --- | --- |"]
+    for r in rows:
+        t = r["zero_to_target_s"]
+        rel = r["traction_release_speed_kmh"]
+        lines.append("| %.2f | %s | %.3f s | %s | %s |" % (
+            r["traction_mu"],
+            "did not reach it" if t is None else "%.3f s" % t,
+            r["traction_limited_time_s"],
+            "never held" if rel is None else "%.2f km/h" % rel,
+            "-" if r["vs_default_pct"] is None else "%+.1f%%" % r["vs_default_pct"]))
+    return "\n".join(lines) + "\n"
 
 
 def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,

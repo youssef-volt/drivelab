@@ -1,5 +1,6 @@
 """Command line: fit the model to the dataset, or run the simulated vehicle."""
 import argparse, json, os
+import textwrap
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -46,6 +47,38 @@ def cmd_fit(args):
         print("excluded:", e)
     print("best:", best["motor"], "kv", best["kv_label"], "err", round(best["err_speed_pct"], 1))
     return rows
+
+
+def cmd_launch(args):
+    """Where a launch spends its time: on the traction cap or on the motor."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if not 0 <= args.rank < len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    out = vehicle.launch(motor, battery_v=args.battery, gear_ratio=args.gear,
+                         wheel_radius_m=args.wheel, mass_kg=args.mass,
+                         current_limit_a=args.current, target_speed_mps=args.target,
+                         mus=tuple(args.mus))
+    if args.json:
+        print(json.dumps(out, indent=2))
+        return out
+    print(textwrap.fill(
+        "%s, %.2f kg car, %.1f:1 gear, %.0f mm wheel, %.1f V battery, %.0f A limit."
+        % (best["motor"], args.mass, args.gear, 1000 * args.wheel, args.battery, args.current),
+        width=92))
+    print("The launch is a traction problem until the cap lets go, then a motor problem:")
+    print()
+    print(vehicle.launch_markdown(out, target_speed_mps=args.target))
+    print(textwrap.fill(
+        "The coefficient is a guess - nobody measured a tyre here - and the table says what the "
+        "guess is worth: the cap holds for most of the run to %.0f m/s, and moving mu by 20%% "
+        "either way moves that time by a sixth to a third. The cap lets go at a speed rather than "
+        "a time, and that speed barely moves with mu, because it is where the motor's torque "
+        "finally drops under the tyre's - which is why this assumption is a lever on the launch "
+        "and not on the top speed." % args.target, width=92))
+    return out
 
 
 def cmd_hold(args):
@@ -373,6 +406,20 @@ def main():
     g.add_argument("--current", type=float, default=None)
     g.add_argument("--json", action="store_true")
     g.set_defaults(func=cmd_gear)
+
+    la = sub.add_parser("launch", help="where a launch spends its time: tyre or motor")
+    la.add_argument("--fit", default="results/fit_results.json")
+    la.add_argument("--rank", type=int, default=0)
+    la.add_argument("--battery", type=float, default=11.1)
+    la.add_argument("--gear", type=float, default=6.0)
+    la.add_argument("--wheel", type=float, default=0.035)
+    la.add_argument("--mass", type=float, default=1.2)
+    la.add_argument("--current", type=float, default=30.0)
+    la.add_argument("--target", type=float, default=10.0)
+    la.add_argument("--mus", type=float, nargs="+", default=[0.7, 0.9, 1.1],
+                    help="traction coefficients to run")
+    la.add_argument("--json", action="store_true")
+    la.set_defaults(func=cmd_launch)
 
     s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
     s.add_argument("--fit", default="results/fit_results.json")
