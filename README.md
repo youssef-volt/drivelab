@@ -478,7 +478,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 50 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 51 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -530,6 +530,8 @@ drivelab/report.py          report generation, held-out predictions
 drivelab/__main__.py        CLI: fit, sim, gear, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
+tools/make_gif.py           rebuilds the gear-sweep animation from the same result files
+tools/grade_sweep.py        the two grade tables: speed and winding temperature up a climb
 tools/build_demo.py         generates the static demo page from the result files
 tools/make_screenshot.py    re-captures results/demo_screenshot.png from the demo page
 results/                    fitted parameters, report, figures, GIF
