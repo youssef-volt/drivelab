@@ -703,6 +703,22 @@ def test_foldback_response_time_is_what_lets_the_winding_overshoot():
     assert slow["winding_temp_c_end"] < slow["winding_temp_c_max"]
 
 
+def test_the_layout_block_lists_every_module_and_tool():
+    """Two tools existed and were used in the reproduce block without a line in the layout."""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    block = text.split("## Layout", 1)[1].split("```", 2)[1]
+    missing = []
+    for sub in ("drivelab", "tools"):
+        for name in sorted(os.listdir(os.path.join(root, sub))):
+            if not name.endswith(".py") or name == "__init__.py":
+                continue
+            if sub + "/" + name not in block:
+                missing.append(sub + "/" + name)
+    assert not missing, missing
+
+
 def test_the_readme_states_the_number_of_tests_it_actually_has():
     """The reproduce block quotes a count; adding a test without editing it is the easy drift."""
     import os
