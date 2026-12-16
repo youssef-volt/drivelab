@@ -958,6 +958,25 @@ def test_every_image_here_has_a_command_that_writes_it():
         assert builders[name] in block, name
 
 
+def test_the_page_and_the_package_run_the_same_model():
+    """The page carries its own copy of the vehicle model; it has to be the same one.
+
+    tools/parity_check.py runs the page's simulate() in node against vehicle.simulate on eight
+    cars. Skipped when node is not installed, because the rest of this suite needs nothing.
+    """
+    import shutil
+    import subprocess
+    import sys
+    if shutil.which("node") is None:
+        print("     (node not on PATH: page parity not checked)")
+        return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    res = subprocess.run([sys.executable, os.path.join(root, "tools", "parity_check.py")],
+                         capture_output=True, text=True, cwd=root)
+    assert res.returncode == 0, (res.stdout or "")[-600:] + (res.stderr or "")[-600:]
+    assert "Worst top-speed difference" in res.stdout
+
+
 def test_the_readme_states_the_number_of_tests_it_actually_has():
     """The reproduce block quotes a count; adding a test without editing it is the easy drift."""
     import os

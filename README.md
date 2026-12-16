@@ -42,6 +42,8 @@ That table also carries the audit's verdict, because a small held-out error is n
 
 The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, and it is step 5 of the reproduce block. Run it after any change to the page: this picture drifted once already, sitting a day behind a slider the page had gained, and a test now holds every image here to a command in that block.
 
+The page carries its own copy of the vehicle model, because it has to run with no server. That copy is what a reader plays with, so `tools/parity_check.py` runs it in node against `drivelab.vehicle.simulate` on eight cars and prints both answers: across the eight the top speed agrees to 0.23% and the 0-10 m/s time to 0.24%, and the whole of that gap is the step size, 5 ms in the page against 1 ms in the package. It is a check that the two copies are the same model, not that either one is right - nothing here has been measured on a car.
+
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace, the motor search table and the measured fit table" width="760"></a>
 </p>
@@ -560,7 +562,10 @@ python3 tools/make_figures.py
 python3 tools/build_demo.py
 python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 63 of them
+# 5b. check the page's own model against the Python one, on eight cars (needs node)
+python3 tools/parity_check.py
+
+# 6. tests, no pytest needed: every test_* function in the file runs, 64 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -620,6 +625,7 @@ tools/make_gif.py           rebuilds the gear-sweep animation from the same resu
 tools/grade_sweep.py        the two grade tables: speed and winding temperature up a climb
 tools/build_demo.py         generates the static demo page from the result files
 tools/make_screenshot.py    re-captures results/demo_screenshot.png from the demo page
+tools/parity_check.py       runs the page's own model against the Python one, in node
 results/                    fitted parameters, report, figures, GIF
 docs/                       hand-drawn diagrams for this README
 demo/index.html             the interactive page, no build step
