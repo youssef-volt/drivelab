@@ -27,6 +27,11 @@ DEFAULT_T_MAX_C = 120.0
 DEFAULT_T_AMB_C = 25.0
 COPPER_TEMPCO_PER_C = 0.00393
 
+#: the second node, off by default: winding to case, and the case's own heat capacity.
+#: Zero on either one keeps the single lump, which is what every committed number uses.
+DEFAULT_RTH_WC_K_PER_W = 0.0
+DEFAULT_CTH_CASE_J_PER_K = 0.0
+
 
 def resistance_at(R_cold_ohm, t_c, t_ref_c=25.0):
     """Copper resistance at a winding temperature, for the honesty check on the model."""
@@ -68,6 +73,37 @@ def temperature_rise(i_a, R_ohm, rth_k_per_w=DEFAULT_RTH_K_PER_W, cth_j_per_k=DE
 
 def thermal_time_constant(rth_k_per_w=DEFAULT_RTH_K_PER_W, cth_j_per_k=DEFAULT_CTH_J_PER_K):
     return rth_k_per_w * cth_j_per_k
+
+
+def path_resistance_k_per_w(rth_case_to_amb_k_per_w=DEFAULT_RTH_K_PER_W,
+                            rth_winding_to_case_k_per_w=DEFAULT_RTH_WC_K_PER_W):
+    """Winding to ambient through the whole path.
+
+    At steady state both nodes carry the same heat, so the temperature rise the winding settles
+    at depends on the sum of the two resistances, not on how it is split between them.
+    """
+    return rth_case_to_amb_k_per_w + rth_winding_to_case_k_per_w
+
+
+def two_node_advance(t_wind_c, t_case_c, p_loss_w, dt_s, *, rth_case_to_amb_k_per_w,
+                     cth_winding_j_per_k, rth_winding_to_case_k_per_w, cth_case_j_per_k,
+                     t_amb_c):
+    """Advance a winding and a case by dt_s with the same explicit step the single lump uses.
+
+    The winding heats on its own small capacity and loses heat to the case, the case loses it to
+    ambient on the larger one. The step is subdivided when the winding-to-case coupling is fast
+    against dt_s, so a pair with a small coupling resistance does not ring.
+    """
+    rate = (1.0 / (rth_winding_to_case_k_per_w * cth_winding_j_per_k)
+            + 1.0 / (rth_winding_to_case_k_per_w * cth_case_j_per_k)
+            + 1.0 / (rth_case_to_amb_k_per_w * cth_case_j_per_k))
+    n = max(1, min(1000, int(math.ceil(dt_s * rate / 0.2))))
+    h = dt_s / n
+    for _ in range(n):
+        q = (t_wind_c - t_case_c) / rth_winding_to_case_k_per_w
+        t_wind_c += (p_loss_w - q) / cth_winding_j_per_k * h
+        t_case_c += (q - (t_case_c - t_amb_c) / rth_case_to_amb_k_per_w) / cth_case_j_per_k * h
+    return t_wind_c, t_case_c
 
 
 def table(rows, rth_k_per_w=DEFAULT_RTH_K_PER_W, t_amb_c=DEFAULT_T_AMB_C,

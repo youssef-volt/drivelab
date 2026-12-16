@@ -41,24 +41,32 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         th = {
             "rth_k_per_w": thermal.get("rth_k_per_w", _thermal.DEFAULT_RTH_K_PER_W),
             "cth_j_per_k": thermal.get("cth_j_per_k", _thermal.DEFAULT_CTH_J_PER_K),
+            "rth_wc_k_per_w": thermal.get("rth_wc_k_per_w", _thermal.DEFAULT_RTH_WC_K_PER_W),
+            "cth_case_j_per_k": thermal.get("cth_case_j_per_k",
+                                        _thermal.DEFAULT_CTH_CASE_J_PER_K),
             "t_amb_c": thermal.get("t_amb_c", _thermal.DEFAULT_T_AMB_C),
             "t_max_c": thermal.get("t_max_c", _thermal.DEFAULT_T_MAX_C),
         }
+        two_node = th["rth_wc_k_per_w"] > 0.0 and th["cth_case_j_per_k"] > 0.0
         t_wind = th["t_amb_c"]
+        t_case = th["t_amb_c"]
         t_overheat = None
         i_cont = _thermal.continuous_current(
-            R_cold, th["rth_k_per_w"], th["t_amb_c"], th["t_max_c"], hot=True)
+            R_cold, _thermal.path_resistance_k_per_w(th["rth_k_per_w"], th["rth_wc_k_per_w"]),
+            th["t_amb_c"], th["t_max_c"], hot=True)
         foldback_at = None
         i_fb = current_limit_a
         engaged = False
     else:
         i_cont = None
         foldback_at = None
+        t_case = None
     v = 0.0
     v_peak = 0.0
     t = 0.0
     R = R_cold
     t_wind_max = t_wind if th else None
+    t_case_max = t_case
     t_target = None
     trace = []
     step = 0
@@ -98,7 +106,18 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         t += dt
         if th:
             p_loss = i * i * R
-            t_wind += (p_loss - (t_wind - th["t_amb_c"]) / th["rth_k_per_w"]) / th["cth_j_per_k"] * dt
+            if two_node:
+                t_wind, t_case = _thermal.two_node_advance(
+                    t_wind, t_case, p_loss, dt,
+                    rth_case_to_amb_k_per_w=th["rth_k_per_w"],
+                    cth_winding_j_per_k=th["cth_j_per_k"],
+                    rth_winding_to_case_k_per_w=th["rth_wc_k_per_w"],
+                    cth_case_j_per_k=th["cth_case_j_per_k"],
+                    t_amb_c=th["t_amb_c"])
+                if t_case > t_case_max:
+                    t_case_max = t_case
+            else:
+                t_wind += (p_loss - (t_wind - th["t_amb_c"]) / th["rth_k_per_w"]) / th["cth_j_per_k"] * dt
             if t_wind > t_wind_max:
                 t_wind_max = t_wind
             if t_overheat is None and t_wind > th["t_max_c"]:
@@ -110,6 +129,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
             pt = {"t": round(t, 3), "v": round(v, 3), "a": round(a, 3), "i": round(i, 2)}
             if th:
                 pt["tw"] = round(t_wind, 2)
+                if two_node:
+                    pt["tc"] = round(t_case, 2)
             trace.append(pt)
     w_motor = v / wheel_radius_m * gear_ratio
     i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / (R + pack_resistance_ohm)))
@@ -143,7 +164,12 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         out["overheat_at_s"] = t_overheat
         out["resistance_hot_ohm"] = R_end
         out["continuous_current_a"] = _thermal.continuous_current(
-            R_cold, th["rth_k_per_w"], th["t_amb_c"], th["t_max_c"], hot=True)
+            R_cold, _thermal.path_resistance_k_per_w(th["rth_k_per_w"], th["rth_wc_k_per_w"]),
+            th["t_amb_c"], th["t_max_c"], hot=True)
+        out["thermal_nodes"] = "winding-case" if two_node else "winding"
+        if two_node:
+            out["case_temp_c_end"] = t_case
+            out["case_temp_c_max"] = t_case_max
         out["thermal_note"] = ("winding temperature is a model output from an assumed thermal "
                               "path, not a measurement")
         out["foldback"] = bool(foldback)

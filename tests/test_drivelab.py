@@ -837,6 +837,68 @@ def test_foldback_response_time_is_what_lets_the_winding_overshoot():
     assert slow["winding_temp_c_end"] < slow["winding_temp_c_max"]
 
 
+def _readme_car(thermal_dict, t_end):
+    """The README's 6 kg, 30% grade, 30 A run on the best-fitting motor."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    return vehicle.simulate(motor, battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035,
+                            mass_kg=6.0, current_limit_a=30.0, grade_pct=30.0, t_end=t_end,
+                            thermal=thermal_dict, target_speed_mps=20.0)
+
+
+def test_the_case_is_a_second_node_only_when_asked_for():
+    """Zeros on both new keys must give the single lump back, to the last digit."""
+    lump = {"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0}
+    with_zeros = dict(lump, rth_wc_k_per_w=0.0, cth_case_j_per_k=0.0)
+    a = _readme_car(lump, 120)
+    b = _readme_car(with_zeros, 120)
+    assert a == b
+    assert a["thermal_nodes"] == "winding" and "case_temp_c_end" not in a
+    assert abs(a["winding_temp_c_end"] - 130.3) < 0.05, a["winding_temp_c_end"]
+
+
+def test_the_case_changes_when_the_limit_arrives_not_where():
+    """Same total path, so the same continuous rating and the same destination."""
+    lump = {"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0}
+    split = {"rth_k_per_w": 1.5, "cth_j_per_k": 8.0, "rth_wc_k_per_w": 0.5,
+             "cth_case_j_per_k": 40.0, "t_amb_c": 25.0, "t_max_c": 120.0}
+    a = _readme_car(lump, 300)
+    b = _readme_car(split, 300)
+    assert abs(a["continuous_current_a"] - b["continuous_current_a"]) < 1e-9
+    assert abs(a["continuous_current_a"] - 14.69) < 0.01, a["continuous_current_a"]
+    assert abs(a["overheat_at_s"] - 48.6) < 0.1, a["overheat_at_s"]
+    assert abs(b["overheat_at_s"] - 205.6) < 0.2, b["overheat_at_s"]
+    # the case holds heat, so at a fixed time the winding is still behind where the lump put it
+    assert b["winding_temp_c_end"] < a["winding_temp_c_end"] - 3.0
+    assert b["case_temp_c_end"] < b["winding_temp_c_end"] - 20.0
+
+
+def test_the_winding_leads_the_case_by_tens_of_degrees():
+    """A gap the single lump cannot show, and the number a mount would see."""
+    split = {"rth_k_per_w": 1.0, "cth_j_per_k": 8.0, "rth_wc_k_per_w": 1.0,
+             "cth_case_j_per_k": 40.0, "t_amb_c": 25.0, "t_max_c": 120.0}
+    r = _readme_car(split, 120)
+    gaps = [pt["tw"] - pt["tc"] for pt in r["trace"] if "tc" in pt]
+    assert min(gaps) > 0.0, min(gaps)
+    assert max(gaps) > 40.0, max(gaps)
+    assert abs(r["case_temp_c_max"] - 69.3) < 0.3, r["case_temp_c_max"]
+
+
+def test_two_nodes_settle_where_one_lump_does():
+    """Constant power, long enough: the rise is the whole path, times the power."""
+    t_w = t_c = 25.0
+    p = 10.0 * 10.0 * 0.1
+    for _ in range(4000):
+        t_w, t_c = thermal.two_node_advance(
+            t_w, t_c, p, 1.0, rth_case_to_amb_k_per_w=1.5, cth_winding_j_per_k=8.0,
+            rth_winding_to_case_k_per_w=0.5, cth_case_j_per_k=40.0, t_amb_c=25.0)
+    expected = 25.0 + p * thermal.path_resistance_k_per_w(1.5, 0.5)
+    assert abs(t_w - expected) < 0.5, (t_w, expected)
+    assert abs(t_c - (25.0 + p * 1.5)) < 0.5, t_c
+
+
 def test_the_layout_block_lists_every_module_and_tool():
     """Two tools existed and were used in the reproduce block without a line in the layout."""
     import os

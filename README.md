@@ -431,6 +431,47 @@ rating for minutes, which is why the same motor is fine on one road and not on a
   the measured one.</sub>
 </p>
 
+### The winding is bolted to something
+
+One lump puts all the heat capacity in the winding, which is the fastest a winding can heat. A real
+motor is a winding, an insulation layer and a case with mass, and the case is a heat sink on the way
+to ambient. `--rth-wc` and `--cth-case` add that second node: the winding loses heat to the case
+across a resistance, and the case loses it to ambient on its own capacity.
+
+```bash
+python3 -m drivelab sim --thermal --current 30 --grade 30 --mass 6 --t-end 120 \
+        --rth-wc 0.5 --rth 1.5 --cth-case 40 --out /tmp/drivelab-two-node
+```
+
+```
+Winding starts at 25 C on 0.5 K/W to a case at 25 C with 40.0 J/K of its own, the case 1.5 K/W to ambient, 8.0 J/K of winding, limit 120 C. Both resistances and both capacities are assumed.
+Continuous current for this motor (hot resistance): 14.7 A. The run asks for 30.0 A.
+The winding stays under the limit for the whole 120 s run: ends at 104.8 C.
+```
+
+The same climb, with the 2.0 K/W of the one lump split between the two resistances and the case's
+capacity varied, each run taken to 600 s:
+
+| winding to case | case to ambient | case capacity | passes 120 C | winding at 600 s | case at 600 s |
+| --- | --- | --- | --- | --- | --- |
+| 0 K/W (one lump) | 2.0 K/W | - | 48.6 s | 130.7 C | - |
+| 0.5 K/W | 1.5 K/W | 8 J/K | 78.8 s | 130.7 C | 104.3 C |
+| 0.5 K/W | 1.5 K/W | 40 J/K | 205.6 s | 130.6 C | 104.1 C |
+| 1.0 K/W | 1.0 K/W | 40 J/K | 125.4 s | 130.7 C | 77.9 C |
+
+Read the two columns on the right first: every split with the same total resistance ends at the
+same 130.7 C, so the continuous rating does not move (14.7 A in all four rows) and the steady-state
+answer was never the problem. What the second node changes is when: the one lump, with all the
+capacity in the winding, is the fastest of the four to the limit at 48.6 s, and the same run with a
+40 J/K case reaches it at 205.6 s. The gap between the two nodes is the number a single lump cannot
+report: on the 1.0/1.0 split the winding runs 31 C above the case at 10 s and 50 C above it at
+120 s, and the case sits at 69 C then and 78 C at steady state, which is the temperature a mount
+would see.
+
+The split and both capacities are assumptions like the rest of the thermal path, and two lumps are
+still not a winding-to-case-to-mount chain. What is measured here is the resistance; the model that
+turns it into a temperature is not.
+
 ### And the drive obeys it
 
 Reporting the crossing is a warning; a drive acts on it. `--foldback` holds the current at the
@@ -498,6 +539,10 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
 #    add --foldback to see the drive hold the continuous rating instead of outrunning the winding
+# 3c2. the same climb with the winding coupled to a case instead of one lump
+python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
+        --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 120 --thermal \
+        --rth-wc 0.5 --rth 1.5 --cth-case 40 --out /tmp/drivelab-two-node
 
 # 3d. the gear question backwards: which ratios reach a target speed
 python3 -m drivelab gear --target 30 40 50
@@ -511,7 +556,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 58 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 62 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -535,7 +580,11 @@ Requires Python 3.10+, numpy and matplotlib.
 - **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
   the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
   8 J/K by default), so the winding temperature is a model output, not a reading. It is one
-  lump, not a winding-to-case-to-mount model. The simulation reports when the winding passes the
+  lump by default and two nodes when you ask for them (`--rth-wc`, `--cth-case`), not a
+  winding-to-case-to-mount chain: the split between the two resistances, the case's capacity and
+  the total are all assumptions. The second node moves when the limit arrives (48.6 s on one lump,
+  205.6 s with a 40 J/K case on the same run), not where the winding settles (130.7 C either way).
+  The simulation reports when the winding passes the
   limit, and with `--foldback` it derates to the continuous rating there. That derating has a
   response time and a release band now (`--foldback-tau`, `--foldback-release`), but it is still one
   clamp on the current with no integrator: a stand-in for a protection loop, not one. The defaults

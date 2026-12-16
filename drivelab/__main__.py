@@ -114,6 +114,7 @@ def cmd_sim(args):
     therm = None
     if args.thermal:
         therm = {"rth_k_per_w": args.rth, "cth_j_per_k": args.cth,
+                 "rth_wc_k_per_w": args.rth_wc, "cth_case_j_per_k": args.cth_case,
                  "t_amb_c": args.ambient, "t_max_c": args.tmax}
     res = vehicle.simulate(motor, battery_v=args.battery, gear_ratio=args.gear,
                            wheel_radius_m=args.wheel, mass_kg=args.mass,
@@ -170,8 +171,15 @@ def cmd_sim(args):
         cont = res["continuous_current_a"]
         over = res["overheat_at_s"]
         print("")
-        print("Winding starts at %.0f C, thermal resistance %.1f K/W and %.1f J/K assumed, "
-              "limit %.0f C." % (args.ambient, args.rth, args.cth, args.tmax))
+        if args.rth_wc > 0.0 and args.cth_case > 0.0:
+            print("Winding starts at %.0f C on %.1f K/W to a case at %.0f C with %.1f J/K of its "
+                  "own, the case %.1f K/W to ambient, %.1f J/K of winding, limit %.0f C. Both "
+                  "resistances and both capacities are assumed."
+                  % (args.ambient, args.rth_wc, args.ambient, args.cth_case, args.rth, args.cth,
+                     args.tmax))
+        else:
+            print("Winding starts at %.0f C, thermal resistance %.1f K/W and %.1f J/K assumed, "
+                  "limit %.0f C." % (args.ambient, args.rth, args.cth, args.tmax))
         print("Continuous current for this motor (hot resistance): %.1f A. The run asks for %.1f A."
               % (cont, args.current))
         if over is None:
@@ -281,8 +289,15 @@ def main():
     s.add_argument("--foldback-release", type=float, default=0.0,
                    help="with --foldback, kelvin below the limit the winding must cool before the "
                         "current limit is released again")
-    s.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W)
-    s.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K)
+    s.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W,
+                   help="case-to-ambient thermal resistance, K/W (assumed)")
+    s.add_argument("--cth", type=float, default=thermal.DEFAULT_CTH_J_PER_K,
+                   help="winding thermal capacitance, J/K (assumed)")
+    s.add_argument("--rth-wc", type=float, default=thermal.DEFAULT_RTH_WC_K_PER_W,
+                   help="winding-to-case thermal resistance, K/W; above zero the case becomes a "
+                        "second node with its own heat capacity instead of one lump (assumed)")
+    s.add_argument("--cth-case", type=float, default=thermal.DEFAULT_CTH_CASE_J_PER_K,
+                   help="case thermal capacitance, J/K; needs --rth-wc to do anything (assumed)")
     s.add_argument("--ambient", type=float, default=thermal.DEFAULT_T_AMB_C)
     s.add_argument("--tmax", type=float, default=thermal.DEFAULT_T_MAX_C)
     s.add_argument("--out", default="results")
