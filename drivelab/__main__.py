@@ -126,7 +126,9 @@ def cmd_sim(args):
     with open(os.path.join(args.out, sim_name), "w") as fh:
         json.dump({"motor": best["motor"], "result": res}, fh, indent=1)
     tr = res["trace"]
-    if tr:
+    # the speed plot belongs to the plain vehicle run. A thermal run is a different question at
+    # different parameters, and writing it here overwrote the figure the vehicle section shows.
+    if tr and not therm:
         fig, ax = plt.subplots(figsize=(7, 4))
         ax.plot([p["t"] for p in tr], [p["v"] * 3.6 for p in tr], color="#0b7285")
         ax.set_xlabel("time (s)")

@@ -42,6 +42,31 @@ def test_physically_valid_rejects_nonsense():
     assert not ok
 
 
+def test_the_committed_thermal_artifact_is_the_one_its_command_writes():
+    """The committed thermal run has to be the run the README documents, not an older one.
+
+    It was a --t-end 60 run while the README said 120, and the thermal command also overwrote the
+    vehicle figure, so neither artifact was what its own documented command produced.
+    """
+    import json
+    import subprocess
+    import sys
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    committed = json.load(open(os.path.join(root, "results", "thermal_sim.json")))["result"]
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([sys.executable, "-m", "drivelab", "sim", "--thermal", "--current", "30",
+                        "--grade", "30", "--mass", "6", "--t-end", "120", "--out", tmp],
+                       cwd=root, check=True, capture_output=True)
+        fresh = json.load(open(os.path.join(tmp, "thermal_sim.json")))["result"]
+    assert len(fresh["trace"]) == len(committed["trace"]), (len(fresh["trace"]), len(committed["trace"]))
+    assert abs(fresh["peak_speed_kmh"] - committed["peak_speed_kmh"]) < 1e-9
+    assert abs(fresh["continuous_current_a"] - committed["continuous_current_a"]) < 1e-9
+    assert fresh["overheat_at_s"] == committed["overheat_at_s"], (fresh["overheat_at_s"], committed["overheat_at_s"])
+    # and the thermal run must not write the vehicle figure the vehicle section shows
+    assert not os.path.exists(os.path.join(tmp, "vehicle_plot.png"))
+
+
 def test_ke_spread_is_one_when_the_propellers_agree():
     # the same machine measured on two propellers implies the same Ke from both
     rows = synthetic_rows()

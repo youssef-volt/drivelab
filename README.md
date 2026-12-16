@@ -413,7 +413,7 @@ continuous rating once the winding reaches the limit, so the run cannot end up s
 drive would go:
 
 ```bash
-python3 -m drivelab sim --thermal --foldback --current 30 --grade 30 --mass 6 --t-end 120
+python3 -m drivelab sim --thermal --foldback --current 30 --grade 30 --mass 6 --t-end 120 --out /tmp/drivelab-foldback
 ```
 
 ```
@@ -486,11 +486,11 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 54 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 55 of them
 python3 tests/test_drivelab.py
 ```
 
-Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3c itself, which is why they are not in step 4.
+Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3c itself, which is why they are not in step 4, and step 3d writes to `/tmp` so the foldback run does not overwrite them: the committed artifact is the plain thermal run at `--t-end 120`, and a test re-runs it and compares the numbers.
 
 Requires Python 3.10+, numpy and matplotlib.
 
