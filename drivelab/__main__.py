@@ -48,6 +48,25 @@ def cmd_fit(args):
     return rows
 
 
+def cmd_hold(args):
+    """What it takes to hold the car still on a grade, and for how long."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if not 0 <= args.rank < len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0,
+             "vmax": args.battery / 3 ** 0.5}
+    out = [vehicle.hold(motor, battery_v=args.battery, gear_ratio=args.gear,
+                        wheel_radius_m=args.wheel, mass_kg=args.mass, grade_pct=g,
+                        current_limit_a=args.current) for g in args.grades]
+    if args.json:
+        print(json.dumps(out, indent=1))
+        return out
+    print(vehicle.hold_markdown(out))
+    return out
+
+
 def cmd_assumptions(args):
     """Move each vehicle assumption on its own and say what it costs the car."""
     with open(args.fit) as fh:
@@ -320,6 +339,18 @@ def main():
     ine.add_argument("--driven-wheels", type=int, default=2)
     ine.add_argument("--json", action="store_true")
     ine.set_defaults(func=cmd_inertia)
+
+    hd = sub.add_parser("hold", help="what it takes to hold the car still on a grade")
+    hd.add_argument("--fit", default="results/fit_results.json")
+    hd.add_argument("--rank", type=int, default=0)
+    hd.add_argument("--battery", type=float, default=11.1)
+    hd.add_argument("--gear", type=float, default=6.0)
+    hd.add_argument("--wheel", type=float, default=0.035)
+    hd.add_argument("--mass", type=float, default=6.0)
+    hd.add_argument("--current", type=float, default=30.0)
+    hd.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
+    hd.add_argument("--json", action="store_true")
+    hd.set_defaults(func=cmd_hold)
 
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")

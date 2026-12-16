@@ -372,3 +372,83 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         out["current_after_foldback_a"] = i_cont if foldback else None
         out["foldback_at_s"] = foldback_at
     return out
+
+
+#: grades to visit for the hold question, percent
+HOLD_GRADES = (0.0, 10.0, 20.0, 30.0, 40.0)
+
+
+def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
+         current_limit_a=30.0, crr=0.02, drivetrain_eff=0.9, thermal=None):
+    """Current, torque and time the drive can hold the car still on a grade.
+
+    Everywhere else in this module the car is moving. The question a drivetrain buyer asks first is
+    the opposite one: can it hold the car on my hill, and for how long before the winding gives up.
+    Holding still is a steady state, so it is arithmetic rather than integration: the force the
+    wheels must supply is the along-slope component of weight plus rolling resistance, and the
+    current that produces it is torque over Ke.
+    """
+    th = {
+        "rth_k_per_w": (thermal or {}).get("rth_k_per_w", _thermal.DEFAULT_RTH_K_PER_W),
+        "cth_j_per_k": (thermal or {}).get("cth_j_per_k", _thermal.DEFAULT_CTH_J_PER_K),
+        "t_amb_c": (thermal or {}).get("t_amb_c", _thermal.DEFAULT_T_AMB_C),
+        "t_max_c": (thermal or {}).get("t_max_c", _thermal.DEFAULT_T_MAX_C),
+    }
+    slope = math.atan(grade_pct / 100.0)
+    f_grade = mass_kg * G * math.sin(slope)
+    f_roll = crr * mass_kg * G * math.cos(slope)
+    f_hold = f_grade + f_roll
+    torque_motor = (f_hold * wheel_radius_m / (gear_ratio * drivetrain_eff)
+                    if gear_ratio else float("inf"))
+    i_needed = torque_motor / motor["Ke"] if motor["Ke"] else float("inf")
+    v_needed = motor["R_ohm"] * i_needed          # no back-EMF: the car is not moving
+    i_cont = _thermal.continuous_current(motor["R_ohm"], th["rth_k_per_w"], th["t_amb_c"],
+                                         th["t_max_c"], hot=True)
+    p_loss = i_needed * i_needed * motor["R_ohm"]
+    rise = p_loss * th["rth_k_per_w"]
+    if i_needed <= i_cont or rise <= (th["t_max_c"] - th["t_amb_c"]):
+        t_limit = None                            # it settles below the limit and stays there
+    else:
+        t_limit = -th["rth_k_per_w"] * th["cth_j_per_k"] * math.log(
+            1.0 - (th["t_max_c"] - th["t_amb_c"]) / rise)
+    return {"grade_pct": grade_pct, "force_n": f_hold, "current_a": i_needed,
+            "current_limit_a": current_limit_a, "voltage_v": v_needed,
+            "continuous_a": i_cont, "hold_time_s": t_limit,
+            "within_current_limit": bool(i_needed <= current_limit_a),
+            "within_voltage": bool(v_needed <= motor["vmax"]),
+            "steady_winding_c": th["t_amb_c"] + rise,
+            "can_hold": bool(i_needed <= current_limit_a and v_needed <= motor["vmax"])}
+
+
+def hold_markdown(rows):
+    lines = ["| grade | force to hold | current | of the limit | volts | continuous rating | "
+             "time to the limit |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for r in rows:
+        hold_t = "forever" if r["hold_time_s"] is None else "%.0f s" % r["hold_time_s"]
+        if not r["within_current_limit"]:
+            hold_t = "cannot"
+        lines.append("| %.0f%% | %.1f N | %.2f A | %.0f%% | %.2f V | %.2f A | %s |"
+                     % (r["grade_pct"], r["force_n"], r["current_a"],
+                        100.0 * r["current_a"] / r["current_limit_a"], r["voltage_v"],
+                        r["continuous_a"], hold_t))
+    steep = max(rows, key=lambda r: r["grade_pct"])
+    flat = rows[0]
+    lines.append("")
+    head = ("Holding still is a steady state, so this is arithmetic rather than a simulation: the "
+            "wheels supply the along-slope weight plus rolling resistance, and the current is that "
+            "torque over Ke. On the flat it takes %.2f A; at %.0f%% it takes %.2f A, %.0f%% of the "
+            "%.0f A limit, against a continuous rating of %.2f A. "
+            % (flat["current_a"], steep["grade_pct"], steep["current_a"],
+               100.0 * steep["current_a"] / steep["current_limit_a"], steep["current_limit_a"],
+               steep["continuous_a"]))
+    if steep["hold_time_s"] is None:
+        tail = ("That is inside the rating, so it holds that hill indefinitely - the winding settles "
+                "below its limit and stays there. The grade where it stops being indefinite is the "
+                "one where the holding current passes the rating.")
+    else:
+        tail = ("That is above the rating, so it holds the hill for %.0f s before the winding reaches "
+                "its limit and then has to let go: a drive sized to hold the car still is sized by "
+                "the continuous rating, not by the current limit." % steep["hold_time_s"])
+    lines.append(head + tail)
+    return "\n".join(lines)

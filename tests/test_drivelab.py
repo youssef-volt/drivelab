@@ -993,6 +993,26 @@ def test_the_readme_carries_the_inertia_table_verbatim():
     assert md in text
 
 
+def test_holding_still_is_sized_by_the_continuous_rating():
+    """A car that can hold a hill on the current limit can still cook its winding doing it."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    rows = [vehicle.hold(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                         mass_kg=6.0, grade_pct=g) for g in (0.0, 20.0, 30.0, 40.0)]
+    flat, twenty, thirty, forty = rows
+    assert abs(flat["current_a"] - 1.31) < 0.02, flat["current_a"]
+    assert abs(twenty["current_a"] - 14.10) < 0.02 and twenty["hold_time_s"] is None, twenty
+    assert abs(thirty["current_a"] - 20.03) < 0.02, thirty["current_a"]
+    assert abs(thirty["hold_time_s"] - 21.0) < 1.0, thirty["hold_time_s"]
+    assert abs(forty["hold_time_s"] - 10.0) < 1.0, forty["hold_time_s"]
+    # inside the drive's limit and outside the winding's rating is the case that matters
+    assert forty["within_current_limit"] and forty["current_a"] > forty["continuous_a"]
+    md = vehicle.hold_markdown(rows)
+    assert "sized by the continuous rating" in md, md
+
+
 def test_the_page_carries_the_rotor_inertia_term_it_documents():
     """The README says the page has the inertia term; the page and the parity grid have to agree."""
     import os

@@ -276,6 +276,36 @@ the shape of the effect, not a claim about a particular pack. Forty milliohms is
 small 3S pack plus its connector and wiring looks like, and it is a guess this repository cannot
 check.
 
+### Holding still on the hill
+
+Every number above is a car that is moving. The question a drivetrain buyer asks first is the
+opposite one: can it hold the car on my hill, and for how long before the winding gives up. That is a
+steady state, so it is arithmetic rather than integration - the wheels supply the along-slope weight
+plus rolling resistance, and the current is that torque over `Ke` - and `hold` puts it against both
+limits that matter, the drive's current limit and the winding's continuous rating:
+
+```bash
+python3 -m drivelab hold --mass 6 --grades 0 10 20 30 40
+```
+
+```
+| grade | force to hold | current | of the limit | volts | continuous rating | time to the limit |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0% | 1.2 N | 1.31 A | 4% | 0.21 V | 14.69 A | forever |
+| 10% | 7.0 N | 7.80 A | 26% | 1.25 V | 14.69 A | forever |
+| 20% | 12.7 N | 14.10 A | 47% | 2.26 V | 14.69 A | forever |
+| 30% | 18.0 N | 20.03 A | 67% | 3.21 V | 14.69 A | 21 s |
+| 40% | 23.0 N | 25.48 A | 85% | 4.09 V | 14.69 A | 10 s |
+
+Holding still is a steady state, so this is arithmetic rather than a simulation: the wheels supply the along-slope weight plus rolling resistance, and the current is that torque over Ke. On the flat it takes 1.31 A; at 40% it takes 25.48 A, 85% of the 30 A limit, against a continuous rating of 14.69 A. That is above the rating, so it holds the hill for 10 s before the winding reaches its limit and then has to let go: a drive sized to hold the car still is sized by the continuous rating, not by the current limit.
+```
+
+The 1.2 kg car holds a 40% grade on 5.10 A and never thinks about it. The 6 kg car is the case worth
+reading: it holds 20% indefinitely at 14.10 A, and 30% only for 21 seconds, because 20.03 A is above
+the winding's 14.69 A rating even though it is well inside the 30 A current limit. A drivetrain sized
+to stand still on a hill is sized by the continuous rating, which is a number the acceleration and top
+speed sections never use.
+
 ### Which assumption the answer actually leans on
 
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
@@ -607,6 +637,9 @@ python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 \
 # 3b. how far the fit's own error moves that car's numbers
 python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 
+# 3b1. and what it takes to hold the car still on a grade, for how long
+python3 -m drivelab hold --mass 6 --grades 0 10 20 30 40
+
 # 3b2. and how far each vehicle assumption moves them, one at a time
 python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
 
@@ -641,7 +674,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 70 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 71 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -659,6 +692,10 @@ Requires Python 3.10+, numpy and matplotlib.
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
   somewhere else in that plane, and nothing in this repository measures a car.
 - **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. What does account for it is that the group's own rows disagree: its three propellers imply back-EMF constants 3.0x apart, and the per-propeller spread tracks the error over the dataset (rank correlation 0.71; median error 30.6% above 1.5x, 6.8% at or below it). Why those rows disagree is not in the dataset.
+- **Holding still is arithmetic, on an assumed thermal path.** `hold` reports the current a grade
+  takes and how long the winding lasts at it, from the same 2 K/W and 8 J/K nobody measured here, so
+  the 21 s at 30% on the 6 kg car is a model output and not a brake's rating. It is also a steady
+  state: no controller, no holding strategy, and a real drive would use the brake for this.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
   and the wheels have no inertia unless you ask for it: every number above is the case where they
   weigh nothing. `inertia` prices the omission, and the omission is not small - a rotor of 4e-6 kg m2
