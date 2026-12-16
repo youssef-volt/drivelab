@@ -28,7 +28,9 @@ n_usable = sum(1 for m in motors if not m["bad"])
 
 table_rows = "\n".join(
     f"<tr><td>{html.escape(r['motor'])}</td><td>{r['kv_label']}</td><td>{r['R_mohm']:.1f}</td>"
-    f"<td>{r['kv_fit']:.0f}</td><td>{r['err_speed_pct']:.1f}%</td><td>{r['err_current_abs_a']:.2f}</td>"
+    f"<td>{r['kv_fit']:.0f}</td><td>{r['err_speed_pct']:.1f}%</td>"
+    f"<td>{('%.2fx' % r['ke_spread_ratio']) if r.get('ke_spread_ratio') else 'n/a'}</td>"
+    f"<td>{r['err_current_abs_a']:.2f}</td>"
     f"<td>{r['n_train']}/{r['n_test']}</td></tr>" for r in rows[:12])
 
 doc = f"""<!doctype html>
@@ -119,9 +121,10 @@ column is the audit's verdict, and {n_usable} of the {len(motors)} fitted motors
 
 <h2>Measured side: held-out propeller validation</h2>
 <p class="note"><span class="badge meas">measured</span> Fit on every propeller but one, score on the one left out. {audit['scored']} of {audit['considered']} candidate motors had enough usable bench rows. Median error {summ['median_err_speed_pct']:.1f}%, best {summ['best_err_speed_pct']:.1f}%, worst {summ['worst_err_speed_pct']:.1f}%.</p>
-<table><tr><th>motor</th><th>kv label</th><th>R mOhm</th><th>fitted Kv</th><th>speed err</th><th>current err</th><th>rows train/test</th></tr>
+<table><tr><th>motor</th><th>kv label</th><th>R mOhm</th><th>fitted Kv</th><th>speed err</th><th>Ke spread</th><th>current err</th><th>rows train/test</th></tr>
 {table_rows}
 </table>
+<p class="note">The Ke spread column is how far apart the back-EMF constants are that each of a motor's propellers implies on its own, largest over smallest: one motor measured honestly gives about 1.0, and a wide spread is why a row can be badly wrong however the fit is done. It tracks the held-out error (rank correlation {summ['rank_corr_err_vs_ke_spread']:.2f}), which is why it sits beside it.</p>
 <p class="note">Data: FPV-DB open dataset, CC BY 4.0, https://fpv-db.com. The bench data is propellers, not wheels: the fitted resistance and back-EMF constant transfer to a wheel because the voltage equation does not contain the load, but the accuracy beside each motor was measured at propeller operating points, so the default motor is the best-fitting one and not a validated car motor. Code licence not chosen yet.</p>
 </div>
 <script>
@@ -270,6 +273,6 @@ updatePicker();
 </script>
 </body></html>
 """
-out = os.path.join(root, "demo/index.html")
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "demo/index.html")
 open(out, "w").write(doc)
 print("wrote", out, len(doc), "bytes")

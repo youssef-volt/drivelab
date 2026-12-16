@@ -486,7 +486,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 55 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 56 of them
 python3 tests/test_drivelab.py
 ```
 

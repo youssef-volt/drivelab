@@ -42,6 +42,24 @@ def test_physically_valid_rejects_nonsense():
     assert not ok
 
 
+def test_the_committed_demo_page_is_the_one_its_builder_writes():
+    """The page in the repository has to be the page tools/build_demo.py produces from results/."""
+    import subprocess
+    import sys
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "index.html")
+        subprocess.run([sys.executable, os.path.join(root, "tools", "build_demo.py"), out],
+                       cwd=root, check=True, capture_output=True)
+        fresh = open(out, encoding="utf-8").read()
+    committed = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
+    assert fresh == committed, "demo/index.html is not what build_demo.py writes from results/"
+    # and the page has to show the cause measure beside the error it explains
+    assert "Ke spread" in committed
+    assert "rank correlation 0.71" in committed
+
+
 def test_the_committed_thermal_artifact_is_the_one_its_command_writes():
     """The committed thermal run has to be the run the README documents, not an older one.
 
