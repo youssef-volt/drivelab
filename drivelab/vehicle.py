@@ -83,11 +83,120 @@ def assumption_markdown(rep):
     return "\n".join(lines)
 
 
+ROTOR_INERTIA_VALUES = (0.0, 1e-6, 2e-6, 4e-6, 8e-6)
+
+
+def inertia_sweep(motor, base, rotor_values=ROTOR_INERTIA_VALUES, wheel_inertia_kgm2=1e-5,
+                  driven_wheels=2):
+    """What the car would do if the spinning parts had to be spun up.
+
+    The simulation is a point mass: the rotor, the gearbox and the wheels turn, and none of that
+    energy appears anywhere in it. Referred to the wheel axle the rotor is geared up by the square of
+    the gear ratio, so this is not a small correction at the gear ratios a car like this uses. Each
+    row re-runs the same car with one rotating part added; ``inertia_mass_kg`` is the extra mass it
+    acts like, which is the number to compare against the car's own mass.
+    """
+    def run(over):
+        kw = dict(base)
+        kw.update(over)
+        return simulate(motor, **kw)
+
+    ref = run({})
+    ref_t10 = ref["simulated_0_to_target_s"]
+    rows = []
+
+    def row(label, value, per_what, over, count=1):
+        r = run(over)
+        t10 = r["simulated_0_to_target_s"]
+        rows.append({
+            "part": label, "value": value, "per": per_what, "count": count,
+            "inertia_mass_kg": r["inertia_mass_kg"],
+            "effective_mass_kg": r["effective_mass_kg"],
+            "top_kmh": r["simulated_top_speed_kmh"],
+            "top_delta_pct": (100.0 * (r["simulated_top_speed_kmh"]
+                                       - ref["simulated_top_speed_kmh"])
+                              / ref["simulated_top_speed_kmh"]
+                              if ref["simulated_top_speed_kmh"] else 0.0),
+            "t10_s": t10,
+            "t10_delta_pct": (100.0 * (t10 - ref_t10) / ref_t10
+                              if (t10 and ref_t10) else None),
+        })
+
+    row("none", 0.0, "", {})
+    rows[0]["top_delta_pct"] = None
+    rows[0]["t10_delta_pct"] = None
+    for j in rotor_values:
+        if j <= 0.0:
+            continue
+        row("rotor", j, "", {"rotor_inertia_kgm2": j})
+    if wheel_inertia_kgm2 > 0.0:
+        row("%d wheel%s" % (driven_wheels, "s" if driven_wheels > 1 else ""),
+            wheel_inertia_kgm2, "each",
+            {"wheel_inertia_kgm2": wheel_inertia_kgm2, "driven_wheels": driven_wheels},
+            count=driven_wheels)
+    return {"reference_top_kmh": ref["simulated_top_speed_kmh"],
+            "reference_t10_s": ref_t10, "rows": rows}
+
+
+def inertia_markdown(rep):
+    def grams(kg):
+        return "%d g" % round(kg * 1000.0)
+
+    def pct(v):
+        if v is None:
+            return "-"
+        return "0.0%" if abs(v) < 0.05 else "%+.1f%%" % v
+
+    lines = ["| rotating part | inertia | acts like extra mass | top speed | change | 0-10 m/s | change |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        if r["part"] == "none":
+            val = "0"
+        elif r["per"]:
+            val = "%.0e kg m2 %s" % (r["value"], r["per"])
+        else:
+            val = "%.0e kg m2" % r["value"]
+        t10 = "never" if r["t10_s"] is None else "%.2f s" % r["t10_s"]
+        dt10 = "-" if r["t10_delta_pct"] is None else "%+.1f%%" % r["t10_delta_pct"]
+        lines.append("| %s | %s | %s | %.2f km/h | %s | %s | %s |"
+                     % (r["part"], val, grams(r["inertia_mass_kg"]), r["top_kmh"],
+                        pct(r["top_delta_pct"]), t10, dt10))
+    rows = rep["rows"]
+    rotors = [r for r in rows if r["part"] == "rotor"]
+    wheels = [r for r in rows if r["part"] != "rotor" and r["part"] != "none"]
+    biggest = rotors[-1]
+    text = ("Reference run %.2f km/h and %s to 10 m/s. The top speed does not move at all - the "
+            "rotating parts change how long the car takes to get there, not how fast it ends up - "
+            "and the launch is where it shows: a rotor of %.0e kg m2 acts like %s of extra mass and "
+            "costs %.1f%% of the 0-10 m/s time."
+            % (rep["reference_top_kmh"],
+               "never" if rep["reference_t10_s"] is None else "%.2f s" % rep["reference_t10_s"],
+               biggest["value"], grams(biggest["inertia_mass_kg"]),
+               biggest["t10_delta_pct"] or 0.0))
+    if wheels:
+        w = wheels[0]
+        text += (" The rotor outweighs the wheels by %.1fx, because the rotor is referred to the "
+                 "wheel axle through the square of the gear ratio: %s of %.0e kg m2 each %s worth "
+                 "%s, and the same rotor is worth %s."
+                 % (biggest["inertia_mass_kg"] / w["inertia_mass_kg"] if w["inertia_mass_kg"] else 0.0,
+                    w["part"], w["value"], "are" if w.get("count", 1) > 1 else "is",
+                    grams(w["inertia_mass_kg"]), grams(biggest["inertia_mass_kg"])))
+    lines.append("")
+    lines.append(text)
+    lines.append("")
+    lines.append("Every inertia in that table is assumed. No motor datasheet here states a rotor "
+                 "inertia, and the wheel figure is a guess at what a 35 mm wheel weighs and where. "
+                 "The default is zero, so every other number in this repository is the point-mass "
+                 "case: these rows say how much that omission could be worth, not what this car does.")
+    return "\n".join(lines)
+
+
 def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
              target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False,
-             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0):
+             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0,
+             rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -106,6 +215,13 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     ``t_max_c`` for a while, the way a real drive's current limit ramps. ``foldback_release_k`` keeps
     it folded back until the winding has cooled that many kelvin below the limit, instead of releasing
     the moment it dips under it. Both default to zero, which is the instantaneous clamp.
+
+    ``rotor_inertia_kgm2`` and ``wheel_inertia_kgm2`` add the energy that goes into spinning the
+    rotating parts instead of into moving the car. They are referred to the wheel axle, so the rotor
+    is geared up by the square of the gear ratio and divided by the square of the wheel radius, and a
+    rotor of a few gram-centimetres squared weighs more than the wheels do. Both default to zero,
+    which is the point mass every other number in this repository was computed with, and both are
+    assumed: no motor datasheet in this repository states a rotor inertia.
     """
     Ke, R_cold = motor["Ke"], motor["R_ohm"]
     th = None
@@ -133,6 +249,10 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         i_cont = None
         foldback_at = None
         t_case = None
+    # rotating parts, referred to the wheel axle: the rotor turns gear_ratio times per wheel turn
+    j_at_wheel = driven_wheels * wheel_inertia_kgm2 + gear_ratio ** 2 * rotor_inertia_kgm2
+    inertia_mass_kg = j_at_wheel / (wheel_radius_m * wheel_radius_m)
+    m_eff = mass_kg + inertia_mass_kg
     v = 0.0
     v_peak = 0.0
     t = 0.0
@@ -169,7 +289,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         f_roll = crr * mass_kg * G
         f_grade = mass_kg * G * math.sin(math.atan(grade_pct / 100.0))
         f_drag = 0.5 * RHO_AIR * cd * area_m2 * v * v
-        a = (f_drive - f_roll - f_grade - f_drag) / mass_kg
+        a = (f_drive - f_roll - f_grade - f_drag) / m_eff
         if a <= 0 and v > 0 and not th:
             break
         v = max(0.0, v + a * dt)
@@ -217,6 +337,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         "target_speed_mps": target_speed_mps,
         "current_at_top_speed_a": i_top,
         "traction_limited_at_start": traction_limited,
+        "effective_mass_kg": m_eff,
+        "inertia_mass_kg": inertia_mass_kg,
         "trace": trace,
         "assumptions": {
             "battery_v": battery_v, "pack_resistance_ohm": pack_resistance_ohm,
@@ -225,6 +347,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
             "current_limit_a": current_limit_a, "crr": crr, "cd": cd,
             "area_m2": area_m2, "drivetrain_eff": drivetrain_eff,
             "traction_mu": traction_mu, "grade_pct": grade_pct,
+            "rotor_inertia_kgm2": rotor_inertia_kgm2,
+            "wheel_inertia_kgm2": wheel_inertia_kgm2, "driven_wheels": driven_wheels,
         },
         "note": "simulation only; not validated against a real vehicle",
     }

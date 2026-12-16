@@ -72,6 +72,28 @@ def cmd_assumptions(args):
     return rep
 
 
+def cmd_inertia(args):
+    """What the rotating parts would cost the launch if they had to be spun up."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if not 0 <= args.rank < len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = {"battery_v": args.battery, "gear_ratio": args.gear,
+            "wheel_radius_m": args.wheel, "mass_kg": args.mass,
+            "current_limit_a": args.current, "target_speed_mps": args.target,
+            "crr": 0.02, "cd": 0.9, "area_m2": 0.05,
+            "drivetrain_eff": 0.9, "traction_mu": 0.9}
+    rep = vehicle.inertia_sweep(motor, base, wheel_inertia_kgm2=args.wheel_inertia,
+                                driven_wheels=args.driven_wheels)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.inertia_markdown(rep))
+    return rep
+
+
 def cmd_sensitivity(args):
     """Push the fit's own uncertainty through the vehicle simulation."""
     with open(args.fit) as fh:
@@ -146,7 +168,10 @@ def cmd_sim(args):
                            t_end=args.t_end, grade_pct=args.grade, thermal=therm,
                            foldback=args.foldback, foldback_tau_s=args.foldback_tau,
                            foldback_release_k=args.foldback_release,
-                           pack_resistance_ohm=args.pack_resistance / 1000.0)
+                           pack_resistance_ohm=args.pack_resistance / 1000.0,
+                           rotor_inertia_kgm2=args.rotor_inertia,
+                           wheel_inertia_kgm2=args.wheel_inertia,
+                           driven_wheels=args.driven_wheels)
     os.makedirs(args.out, exist_ok=True)
     sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
     with open(os.path.join(args.out, sim_name), "w") as fh:
@@ -281,6 +306,21 @@ def main():
     asm.add_argument("--json", action="store_true")
     asm.set_defaults(func=cmd_assumptions)
 
+    ine = sub.add_parser("inertia", help="what spinning up the rotor and wheels would cost")
+    ine.add_argument("--fit", default="results/fit_results.json")
+    ine.add_argument("--rank", type=int, default=0)
+    ine.add_argument("--battery", type=float, default=11.1)
+    ine.add_argument("--gear", type=float, default=6.0)
+    ine.add_argument("--wheel", type=float, default=0.035)
+    ine.add_argument("--mass", type=float, default=1.2)
+    ine.add_argument("--current", type=float, default=30.0)
+    ine.add_argument("--target", type=float, default=10.0)
+    ine.add_argument("--wheel-inertia", type=float, default=1e-5,
+                     help="inertia of one wheel, kg m2 (assumed)")
+    ine.add_argument("--driven-wheels", type=int, default=2)
+    ine.add_argument("--json", action="store_true")
+    ine.set_defaults(func=cmd_inertia)
+
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")
     a.add_argument("--json", action="store_true")
@@ -315,6 +355,13 @@ def main():
     s.add_argument("--t-end", type=float, default=60.0, help="run length, s")
     s.add_argument("--pack-resistance", type=float, default=0.0,
                    help="pack plus wiring resistance, mOhm, so the bus sags under load (assumed)")
+    s.add_argument("--rotor-inertia", type=float, default=0.0,
+                   help="rotor inertia referred to the motor shaft, kg m2 (assumed); the gear "
+                        "ratio squares it when it is referred to the wheel axle")
+    s.add_argument("--wheel-inertia", type=float, default=0.0,
+                   help="inertia of one driven wheel, kg m2 (assumed)")
+    s.add_argument("--driven-wheels", type=int, default=2,
+                   help="how many wheels carry the wheel inertia")
     s.add_argument("--grade", type=float, default=0.0, help="road grade in percent, positive uphill")
     s.add_argument("--thermal", action="store_true",
                    help="integrate the winding temperature and report when it passes the limit")

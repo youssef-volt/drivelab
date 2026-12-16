@@ -308,6 +308,42 @@ different reason, the fit's own error, which `sensitivity` reports at 4% on the 
 a typical one: the aerodynamics are not what to argue about. And the acceleration time is a traction
 number, so anyone quoting 0-10 m/s from this repository is quoting the guess in `traction_mu`.
 
+### The mass the car does not have
+
+Everything in this section treats the car as a point mass. Nothing in it turns: the rotor spins at the
+gear ratio times the wheel speed, the wheels spin, and the energy that takes is in none of the numbers
+above. That is not a small omission here, because the rotor is referred to the wheel axle through the
+square of the gear ratio and divided by the square of the wheel radius. At gear 6 and a 35 mm wheel,
+one gram-centimetre squared of rotor inertia (1e-7 kg m2) weighs like 2.9 g at the wheel, and the
+wheels have to be spun up as well.
+
+`python3 -m drivelab inertia` runs the same car with one rotating part added at a time, and prints the
+mass each one acts like:
+
+```bash
+python3 -m drivelab inertia --fit results/fit_results.json --rank 0
+```
+
+```
+| rotating part | inertia | acts like extra mass | top speed | change | 0-10 m/s | change |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | 0 | 0 g | 37.83 km/h | - | 1.34 s | - |
+| rotor | 1e-06 kg m2 | 29 g | 37.83 km/h | 0.0% | 1.37 s | +2.5% |
+| rotor | 2e-06 kg m2 | 59 g | 37.83 km/h | 0.0% | 1.41 s | +4.9% |
+| rotor | 4e-06 kg m2 | 118 g | 37.83 km/h | 0.0% | 1.47 s | +9.8% |
+| rotor | 8e-06 kg m2 | 235 g | 37.83 km/h | 0.0% | 1.60 s | +19.6% |
+| 2 wheels | 1e-05 kg m2 each | 16 g | 37.83 km/h | 0.0% | 1.36 s | +1.3% |
+
+Reference run 37.83 km/h and 1.34 s to 10 m/s. The top speed does not move at all - the rotating parts change how long the car takes to get there, not how fast it ends up - and the launch is where it shows: a rotor of 8e-06 kg m2 acts like 235 g of extra mass and costs 19.6% of the 0-10 m/s time. The rotor outweighs the wheels by 14.4x, because the rotor is referred to the wheel axle through the square of the gear ratio: 2 wheels of 1e-05 kg m2 each are worth 16 g, and the same rotor is worth 235 g.
+
+Every inertia in that table is assumed. No motor datasheet here states a rotor inertia, and the wheel figure is a guess at what a 35 mm wheel weighs and where. The default is zero, so every other number in this repository is the point-mass case: these rows say how much that omission could be worth, not what this car does.
+```
+
+The default is zero, so nothing else in this repository moved when the term was added. The demo page
+carries its own copy of the model and has no inertia term either, so what the page shows is the same
+zero-inertia car - and `tools/parity_check.py`, which compares the two copies, still agrees because
+both are running that same case.
+
 ## Which of the 51 groups are usable
 
 The report above shows the best twelve and the worst five. That answers "how good is the best
@@ -572,6 +608,9 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 # 3b2. and how far each vehicle assumption moves them, one at a time
 python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
 
+# 3b3. and what spinning up the rotor and the wheels would cost the launch
+python3 -m drivelab inertia --fit results/fit_results.json --rank 0
+
 # 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
@@ -600,7 +639,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 66 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 68 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -618,6 +657,12 @@ Requires Python 3.10+, numpy and matplotlib.
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
   somewhere else in that plane, and nothing in this repository measures a car.
 - **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. What does account for it is that the group's own rows disagree: its three propellers imply back-EMF constants 3.0x apart, and the per-propeller spread tracks the error over the dataset (rank correlation 0.71; median error 30.6% above 1.5x, 6.8% at or below it). Why those rows disagree is not in the dataset.
+- **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
+  and the wheels have no inertia unless you ask for it: every number above is the case where they
+  weigh nothing. `inertia` prices the omission, and the omission is not small - a rotor of 4e-6 kg m2
+  acts like 118 g on a 1.2 kg car and costs 9.8% of the 0-10 m/s time, and the top speed does not
+  move at all. No datasheet here states a rotor inertia, so the table brackets the guess from 2.5% to
+  19.6% instead of asserting one value.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top
   speed are what the assumptions produce, nothing more. `assumptions` prices them one at a time:

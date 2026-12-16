@@ -951,6 +951,48 @@ def test_the_readme_carries_the_assumption_table_verbatim():
     assert md in text
 
 
+def test_rotating_inertia_costs_the_launch_and_not_the_top_speed():
+    """The point mass leaves out the energy that spins the rotor and wheels up.
+
+    Referred to the wheel axle the rotor is geared up by the square of the gear ratio, so the term is
+    not small at a car's gear ratio, and it must cost launch time while leaving the top speed alone.
+    """
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+                current_limit_a=30.0, target_speed_mps=10.0, t_end=20.0)
+    clean = vehicle.simulate(motor, **base)
+    # the default is a point mass: nothing added, nothing changed
+    assert clean["inertia_mass_kg"] == 0.0, clean["inertia_mass_kg"]
+    assert clean["effective_mass_kg"] == 1.2, clean["effective_mass_kg"]
+    rotor = vehicle.simulate(motor, rotor_inertia_kgm2=4e-6, **base)
+    # the rotor is referred to the wheel axle through gear^2 / r^2, and that is the mass it acts like
+    want = 6.0 ** 2 * 4e-6 / 0.035 ** 2
+    assert abs(rotor["inertia_mass_kg"] - want) < 1e-9, (rotor["inertia_mass_kg"], want)
+    assert abs(rotor["effective_mass_kg"] - (1.2 + want)) < 1e-9, rotor["effective_mass_kg"]
+    # top speed is a steady state, so it cannot move; the launch pays for the inertia
+    assert abs(rotor["simulated_top_speed_kmh"] - clean["simulated_top_speed_kmh"]) < 0.01, (
+        rotor["simulated_top_speed_kmh"], clean["simulated_top_speed_kmh"])
+    assert rotor["simulated_0_to_target_s"] > clean["simulated_0_to_target_s"], (
+        rotor["simulated_0_to_target_s"], clean["simulated_0_to_target_s"])
+    assert abs(rotor["simulated_0_to_target_s"] - 1.47) < 0.02, rotor["simulated_0_to_target_s"]
+
+
+def test_the_readme_carries_the_inertia_table_verbatim():
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    base = {"battery_v": 11.1, "gear_ratio": 6.0, "wheel_radius_m": 0.035, "mass_kg": 1.2,
+            "current_limit_a": 30.0, "target_speed_mps": 10.0, "crr": 0.02, "cd": 0.9,
+            "area_m2": 0.05, "drivetrain_eff": 0.9, "traction_mu": 0.9}
+    md = vehicle.inertia_markdown(vehicle.inertia_sweep(motor, base))
+    text = open(os.path.join(root, "README.md")).read()
+    assert md in text
+
+
 def test_every_image_here_has_a_command_that_writes_it():
     """A figure nobody can rebuild is a picture, not a result.
 

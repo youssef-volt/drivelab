@@ -9,6 +9,8 @@
   "target_speed_mps": 10.0,
   "current_at_top_speed_a": 3.6402973673351737,
   "traction_limited_at_start": false,
+  "effective_mass_kg": 1.2,
+  "inertia_mass_kg": 0.0,
   "trace": [
    {
     "t": 0.1,
@@ -3623,7 +3625,10 @@
    "area_m2": 0.05,
    "drivetrain_eff": 0.9,
    "traction_mu": 0.9,
-   "grade_pct": 0.0
+   "grade_pct": 0.0,
+   "rotor_inertia_kgm2": 0.0,
+   "wheel_inertia_kgm2": 0.0,
+   "driven_wheels": 2
   },
   "note": "simulation only; not validated against a real vehicle"
  }
