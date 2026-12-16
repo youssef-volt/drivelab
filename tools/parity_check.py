@@ -22,19 +22,23 @@ from drivelab import vehicle  # noqa: E402
 PAGE = os.path.join(ROOT, "demo", "index.html")
 
 #: (motor index in the page's list, battery V, gear ratio, wheel m, mass kg, current A, pack ohm,
-#: road grade percent)
+#: road grade percent, rotor inertia kg m2)
 CASES = [
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0),
-    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020, 0.0),
-    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040, 0.0),
-    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0),
-    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010, 0.0),
-    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0, 0.0),
-    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 20.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 40.0),
-    (4, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 25.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0),
+    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0, 0.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020, 0.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040, 0.0, 0.0),
+    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0),
+    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010, 0.0, 0.0),
+    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0, 0.0, 0.0),
+    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0, 0.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 20.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 40.0, 0.0),
+    (4, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 25.0, 0.0),
+    # the rotor's inertia is in both models now, and it has to agree where it binds
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 4e-6),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 8e-6),
+    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.0, 0.0, 6e-6),
 ]
 
 
@@ -54,10 +58,10 @@ def run_page(motors, sim, cases):
         sim,
         "const CASES = " + json.dumps([
             {"k": k, "v": v, "gear": g, "wheel": w, "mass": m, "current": i, "rpack": r,
-             "grade": gr}
-            for (k, v, g, w, m, i, r, gr) in cases]) + ";",
+             "grade": gr, "ri": ri}
+            for (k, v, g, w, m, i, r, gr, ri) in cases]) + ";",
         "const out = CASES.map(c => { const p = {v: c.v, gear: c.gear, wheel: c.wheel,"
-        " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade};",
+        " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade, ri: c.ri};",
         "  const r = simulate(MOTORS[c.k], p);",
         "  return {k: c.k, top: r.top, t10: r.t10, iTop: r.iTop}; });",
         "console.log(JSON.stringify(out));",
@@ -75,17 +79,17 @@ def main():
     motors, sim = page_source()
     page = run_page(motors, sim, CASES)
     rows = []
-    for (k, v, g, w, m, i, r, gr), got in zip(CASES, page):
+    for (k, v, g, w, m, i, r, gr, ri), got in zip(CASES, page):
         motor = json.loads(motors)[k]
         py = vehicle.simulate({"Ke": motor["Ke"], "R_ohm": motor["R"]},
                               battery_v=v, gear_ratio=g, wheel_radius_m=w, mass_kg=m,
                               current_limit_a=i, pack_resistance_ohm=r, grade_pct=gr,
-                              target_speed_mps=10.0)
+                              target_speed_mps=10.0, rotor_inertia_kgm2=ri)
         top_py = py["simulated_top_speed_kmh"]
         t10_py = py["simulated_0_to_target_s"]
         rows.append({
             "motor": motor["m"], "battery_v": v, "gear": g, "mass_kg": m, "current_a": i,
-            "pack_mohm": 1000.0 * r, "grade_pct": gr,
+            "pack_mohm": 1000.0 * r, "grade_pct": gr, "rotor_g_cm2": 1e7 * ri,
             "page_top_kmh": got["top"], "python_top_kmh": top_py,
             "top_diff_pct": 100.0 * abs(got["top"] - top_py) / top_py if top_py else 0.0,
             "page_t10_s": got["t10"], "python_t10_s": t10_py,

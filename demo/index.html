@@ -52,6 +52,7 @@
     <label for="g">gear ratio (motor : wheel)</label><input id="g" type="range" min="1" max="20" step="0.1" value="6"><div class="row"><span>1</span><span id="gv">6.0</span></div>
     <label for="w">wheel radius (m)</label><input id="w" type="range" min="0.015" max="0.08" step="0.001" value="0.035"><div class="row"><span>15 mm</span><span id="wv">35 mm</span></div>
     <label for="m">vehicle mass (kg)</label><input id="m" type="range" min="0.3" max="8" step="0.1" value="1.2"><div class="row"><span>0.3</span><span id="mv">1.2</span></div>
+    <label for="ri">rotor inertia (g cm2, assumed)</label><input id="ri" type="range" min="0" max="80" step="2" value="0"><div class="row"><span>0</span><span id="riv">0</span></div>
     <label for="i">current limit (A)</label><input id="i" type="range" min="5" max="80" step="1" value="30"><div class="row"><span>5</span><span id="iv">30</span></div>
     <label for="gr">road grade (%, positive uphill)</label><input id="gr" type="range" min="0" max="40" step="1" value="0"><div class="row"><span>0%</span><span id="grv">0%</span></div>
   </div>
@@ -62,7 +63,7 @@
       <div class="card"><div class="k">current at top</div><div class="out" id="itop">—</div></div>
     </div>
     <canvas id="c" width="1400" height="600"></canvas>
-    <p class="note"><span class="badge sim">simulated</span> Point-mass model: rolling resistance, drag, drivetrain efficiency, current limit, traction cap. Not validated against a real vehicle.</p>
+    <p class="note"><span class="badge sim">simulated</span> Model: rolling resistance, drag, drivetrain efficiency, current limit, traction cap, and the rotor's inertia added to the mass through gear squared over wheel radius squared. The wheels' own inertia is left out, so this slider is the rotor alone. Not validated against a real vehicle.</p>
   </div>
 </div>
 
@@ -75,7 +76,7 @@
     <label for="tgear">gear ratio for the search (motor : wheel)</label>
     <input id="tgear" type="range" min="1" max="20" step="0.1" value="6">
     <div class="row"><span>1</span><span id="tgearv">6.0</span></div>
-    <p class="note">Battery, pack resistance, wheel radius, mass, current limit and grade come from the sliders above, so this answers the question for the car you set there.</p>
+    <p class="note">Battery, pack resistance, wheel radius, mass, rotor inertia, current limit and grade come from the sliders above, so this answers the question for the car you set there.</p>
   </div>
   <div>
     <div class="row" style="margin-bottom:8px"><span>fitted motors that reach it</span><span id="nreach">—</span></div>
@@ -120,6 +121,7 @@ function simulate(motor, p) {
     const wm = v / p.wheel * p.gear;
     const iAvail = (p.v - motor.Ke * wm) / (motor.R + p.rpack);
     const i = Math.max(0, Math.min(p.current, iAvail));
+    const mEff = p.mass + p.gear * p.gear * p.ri / (p.wheel * p.wheel);
     const torque = motor.Ke * i;
     let f = torque * p.gear * 0.9 / p.wheel;
     const fTraction = 0.9 * p.mass * G;
@@ -127,7 +129,7 @@ function simulate(motor, p) {
     const fRoll = 0.02 * p.mass * G;
     const fGrade = p.mass * G * Math.sin(Math.atan(p.grade / 100));
     const fDrag = 0.5 * RHO * 0.9 * 0.05 * v * v;
-    const a = (f - fRoll - fGrade - fDrag) / p.mass;
+    const a = (f - fRoll - fGrade - fDrag) / mEff;
     if (a < 0.02 && v > 0) break;
     v = Math.max(0, v + a * dt); t += dt;
     if (t10 === null && v >= 10) t10 = t;
@@ -212,7 +214,7 @@ function updatePicker() {
   const target = +el('tspeed').value, gear = +el('tgear').value;
   el('tspeedv').textContent = target;
   el('tgearv').textContent = gear.toFixed(1);
-  const p = { v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value };
+  const p = { v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value, ri: +el('ri').value * 1e-7 };
   const hits = [];
   MOTORS.forEach((m) => {
     const r = simulate(m, p);
@@ -231,12 +233,13 @@ function updatePicker() {
 
 function update() {
   const m = MOTORS[+sel.value];
-  const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value };
+  const p = { v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value, ri: +el('ri').value * 1e-7 };
   el('vv').textContent = p.v.toFixed(1); el('gv').textContent = p.gear.toFixed(1);
   el('wv').textContent = Math.round(p.wheel*1000) + ' mm'; el('mv').textContent = p.mass.toFixed(1);
   el('iv').textContent = p.current;
   el('rpv').textContent = Math.round(p.rpack * 1000);
   el('grv').textContent = p.grade + '%';
+  el('riv').textContent = Math.round(p.ri * 1e7);
   el('fiterr').textContent = m.e.toFixed(1) + '% speed, ' + m.ec.toFixed(2) + ' A';
   const usable = el('usable');
   usable.textContent = m.bad.length ? 'no, fails ' + m.bad.join(', ') : 'yes, all five bars';

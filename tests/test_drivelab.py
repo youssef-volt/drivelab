@@ -993,6 +993,41 @@ def test_the_readme_carries_the_inertia_table_verbatim():
     assert md in text
 
 
+def test_the_page_carries_the_rotor_inertia_term_it_documents():
+    """The README says the page has the inertia term; the page and the parity grid have to agree."""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
+    assert "p.gear * p.gear * p.ri / (p.wheel * p.wheel)" in page, "the page lost the inertia term"
+    assert 'id="ri"' in page, "the rotor-inertia slider is gone"
+    assert "rotor inertia" in page
+    parity = open(os.path.join(root, "tools", "parity_check.py"), encoding="utf-8").read()
+    assert "4e-6" in parity and "8e-6" in parity, "no parity case has a rotor in it"
+
+
+def test_the_readme_quotes_the_parity_numbers_the_script_prints():
+    """The two models' agreement is quoted by hand in the README; the script is the source of it."""
+    import os
+    import re
+    import shutil
+    import subprocess
+    import sys
+    if shutil.which("node") is None:
+        print("     (node not on PATH: parity numbers not checked)")
+        return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    res = subprocess.run([sys.executable, os.path.join(root, "tools", "parity_check.py")],
+                         capture_output=True, text=True, cwd=root)
+    assert res.returncode == 0, (res.stdout or "")[-600:] + (res.stderr or "")[-600:]
+    m = re.search(r"Worst top-speed difference ([0-9.]+)%, worst 0-10 m/s difference ([0-9.]+)%",
+                  res.stdout)
+    assert m, res.stdout[-400:]
+    text = open(os.path.join(root, "README.md")).read()
+    for pct in m.groups():
+        assert pct + "%" in text, pct
+    assert "on fourteen cars" in text
+
+
 def test_every_image_here_has_a_command_that_writes_it():
     """A figure nobody can rebuild is a picture, not a result.
 
