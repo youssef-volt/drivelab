@@ -211,3 +211,34 @@ def split_by_prop(rows, hold_prop):
     train = [r for r in rows if r["prop"] != hold_prop]
     test = [r for r in rows if r["prop"] == hold_prop]
     return train, test
+
+def implied_ke_by_prop(rows, model):
+    """The back-EMF constant each propeller's rows imply on their own.
+
+    For one row the voltage equation gives Ke = (V_batt*duty - R*I) / w, with R taken from the fit.
+    A group of rows that really are one motor at one temperature gives the same Ke from every
+    propeller; a spread means the rows disagree about the machine they were measured on, and no
+    single R and Ke can satisfy all of them.
+    """
+    by_prop = {}
+    for r in rows:
+        w = r["rpm"] * 2 * math.pi / 60.0
+        if w <= 0:
+            continue
+        v = r["voltage_v"] * r["throttle"] / 100.0
+        by_prop.setdefault(r["prop"], []).append((v - model["R_ohm"] * r["current_a"]) / w)
+    return {p: float(np.median(v)) for p, v in by_prop.items() if v}
+
+
+def ke_spread(rows, model):
+    """How far apart the propellers' implied Ke values are, as a ratio of the largest to the smallest.
+
+    None when fewer than two propellers survive, because one propeller cannot disagree with itself.
+    """
+    ks = implied_ke_by_prop(rows, model)
+    if len(ks) < 2:
+        return None
+    vals = [v for v in ks.values() if v > 0]
+    if len(vals) < 2:
+        return None
+    return float(max(vals) / min(vals))

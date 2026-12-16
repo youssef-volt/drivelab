@@ -42,6 +42,55 @@ def test_physically_valid_rejects_nonsense():
     assert not ok
 
 
+def test_ke_spread_is_one_when_the_propellers_agree():
+    # the same machine measured on two propellers implies the same Ke from both
+    rows = synthetic_rows()
+    m = fit.fit_model(rows)
+    spread = fit.ke_spread(rows, m)
+    assert spread is not None and abs(spread - 1.0) < 0.05, spread
+    by = fit.implied_ke_by_prop(rows, m)
+    assert set(by) == {"p0", "p1", "p2", "p3"}, by
+    assert all(abs(v - 0.006) < 2e-4 for v in by.values()), by
+
+
+def test_ke_spread_sees_a_group_whose_rows_disagree():
+    # two propellers whose rows imply different constants, which is what a mislabelled or
+    # mismatched bench row looks like in the voltage equation: no single Ke satisfies both
+    R, v = 0.08, 12.0
+    rows = []
+    for prop, ke in (("a", 0.006), ("b", 0.003)):
+        for k in range(20):
+            w = 200 + k * 300.0
+            i = 1.0 + k * 0.25
+            d = (R * i + ke * w) / v
+            rows.append({"prop": prop, "kv": 1600, "throttle": d * 100, "voltage_v": v,
+                         "current_a": i, "rpm": w * 60 / (2 * math.pi), "thrust_g": None})
+    m = fit.fit_model(rows)
+    spread = fit.ke_spread(rows, m)
+    assert spread is not None and spread > 1.5, spread
+    by = fit.implied_ke_by_prop(rows, m)
+    assert by["a"] > by["b"], by
+
+
+def test_the_committed_report_carries_the_ke_spread_and_the_readme_quotes_it():
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    doc = json.load(open(os.path.join(root, "results", "fit_results.json")))
+    rows = doc["rows"] if isinstance(doc, dict) else doc
+    worst = max(rows, key=lambda r: r["err_speed_pct"])
+    assert worst["motor"] == "BrotherHobby VY 1507", worst["motor"]
+    assert abs(worst["ke_spread_ratio"] - 3.02) < 0.02, worst["ke_spread_ratio"]
+    assert len(worst["ke_by_prop"]) == 3, worst["ke_by_prop"]
+    readme = open(os.path.join(root, "README.md")).read()
+    for v in sorted(worst["ke_by_prop"].values()):
+        assert "%.4f" % v in readme, "the README has to quote %.4f" % v
+    assert "%.1fx" % worst["ke_spread_ratio"] in readme
+    report_md = open(os.path.join(root, "results", "fit_report.md")).read()
+    assert "| %.2fx |" % worst["ke_spread_ratio"] in report_md
+    assert "Ke spread across propellers" in report_md
+    assert "per-propeller spread" in readme, "the README has to name the cause it now measures"
+
+
 def test_label_mismatch_is_not_an_exclusion():
     # a good fit must survive a label that disagrees with it
     ok, _ = fit.physically_valid({"R_ohm": 0.08, "Ke": 0.006, "kv_fit_rpm_per_v": 3000})

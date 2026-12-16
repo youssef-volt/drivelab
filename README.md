@@ -116,9 +116,17 @@ structureless:
 
 BrotherHobby VY 1507, the 184.9% one, scatters 5.5 V rms off its own plane with a single row 13.6 V
 away. No choice of R and Ke can fit that, which is the honest reason it is unusable: the rows are
-not one straight line in the voltage equation, so the fit is not a model of anything. What makes
-them scatter (ESC timing, a hot winding, a propeller fitted differently than labelled) would need
-the bench notes, which the dataset does not carry. It is reported, not explained away.
+not one straight line in the voltage equation, so the fit is not a model of anything.
+
+The report now measures where that scatter comes from. Each propeller's rows imply their own
+back-EMF constant, `Ke = (V_batt*duty - R*I) / w`, and one motor measured honestly gives the same
+one from every propeller. This motor's three give 0.0027, 0.0060 and 0.0083 V s/rad: a factor of
+3.0, so the rows disagree about the machine they came from and no pair of parameters satisfies all
+of them. That number tracks the error across the whole dataset: the rank correlation between the
+per-propeller spread and the held-out error is 0.71 over the 51 groups, the 14 groups above 1.5x
+have a median error of 30.6% and the 37 at or below it have 6.8%. What the dataset cannot say is
+why the rows disagree (a mislabelled propeller, a hot winding, a different unit): the bench notes
+are not in it. The inconsistency is measured; the reason is still the dataset's to answer.
 
 The obvious suspect is identifiability: current and speed rise together with throttle, so a group
 whose rows all come from one propeller at one voltage cannot separate resistance from back-EMF
@@ -478,7 +486,7 @@ python3 tools/grade_sweep.py
 # 4. rebuild every figure in this README from the committed result files
 python3 tools/make_figures.py
 
-# 5. tests, no pytest needed: every test_* function in the file runs, 51 of them
+# 5. tests, no pytest needed: every test_* function in the file runs, 54 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -495,7 +503,7 @@ Requires Python 3.10+, numpy and matplotlib.
   the validation, because every held-out error here is measured at propeller operating points - high
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
   somewhere else in that plane, and nothing in this repository measures a car.
-- **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. Its cause is unidentified rather than asserted.
+- **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. What does account for it is that the group's own rows disagree: its three propellers imply back-EMF constants 3.0x apart, and the per-propeller spread tracks the error over the dataset (rank correlation 0.71; median error 30.6% above 1.5x, 6.8% at or below it). Why those rows disagree is not in the dataset.
 - **No production spread.** One motor's bench data says nothing about another unit of the same model.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top speed are what the assumptions produce, nothing more.
 - **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.

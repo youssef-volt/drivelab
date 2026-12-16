@@ -25,13 +25,15 @@ Held-out rows split by whether they sit inside the range the model was fitted on
 
 ### The worst rows, and what makes them worst
 
-| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) |
-|---|---|---|---|---|
-| BrotherHobby VY 1507 | 184.9% | 2 | 4 | 5.73 |
-| T-Motor Velox V2207 V3.0 2207 | 70.2% | 6 | 21 | 4.92 |
-| BrotherHobby VS 2207 | 59.4% | 2 | 6 | 5.76 |
+| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) | Ke spread across propellers |
+|---|---|---|---|---|---|
+| BrotherHobby VY 1507 | 184.9% | 2 | 4 | 5.73 | 3.02x |
+| T-Motor Velox V2207 V3.0 2207 | 70.2% | 6 | 21 | 4.92 | 1.99x |
+| BrotherHobby VS 2207 | 59.4% | 2 | 6 | 5.76 | 1.85x |
 
-None of the 8 groups above 30% was fitted from a single battery voltage, and their conditioning is ordinary, so the collinear-group explanation does not account for the worst rows on this dataset. What is left is the pair the limits section already names: rows that are internally inconsistent, or a load range too narrow to pin the two parameters down. Neither is measured here, so the cause stays unidentified rather than asserted.
+The last column is the back-EMF constant each propeller's own rows imply, as the ratio of the largest to the smallest. One motor measured honestly gives the same Ke from every propeller; a ratio well above 1 says the rows disagree about the machine they came from, and no single R and Ke can satisfy all of them. It tracks the error: across the 51 groups with more than one propeller the rank correlation between that ratio and the held-out error is 0.71, the 14 groups above 1.5x have a median error of 30.6% and the 37 at or below it have 6.8%.
+
+None of the 8 groups above 30% was fitted from a single battery voltage, and their conditioning is ordinary, so the collinear-group explanation does not account for the worst rows on this dataset. The Ke spread does: the worst group's propellers imply constants 3x apart, which is not a machine any two parameters describe, and the error falls away as the spread closes. What the dataset cannot say is why those rows disagree - a mislabelled propeller, a hot winding, a different unit - because the bench notes are not in it. The rows are inconsistent; the reason is still the dataset's to answer.
 
 | motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | resid (mV) | rows train/test |
 |---|---|---|---|---|---|---|---|---|

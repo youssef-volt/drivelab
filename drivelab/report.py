@@ -125,6 +125,8 @@ def fit_dataset(path, min_rows=10, min_props=2, min_current_a=0.2, min_throttle=
             "err_current_pct": best["score"]["err_current_pct"],
             "kv_ratio": (best["model"]["kv_fit_rpm_per_v"] / float(kv_label)) if kv_label else None,
             "kv_label_mismatch": bool(kv_label and abs(best["model"]["kv_fit_rpm_per_v"] / float(kv_label) - 1) > 0.4),
+            "ke_spread_ratio": fit.ke_spread(rows, best["model"]),
+            "ke_by_prop": fit.implied_ke_by_prop(rows, best["model"]),
             "n_train": len(train),
             "n_test": len(test),
             "resid_rms_mv": None if resid["rms_v"] is None else resid["rms_v"] * 1000.0,
@@ -194,6 +196,13 @@ def summary(rows, audit=None):
     ei = [r["err_current_abs_a"] for r in rows if r["err_current_abs_a"] is not None]
     ratios = [r["kv_fit"] / r["kv_label"] for r in rows if r["kv_label"]]
     e_sorted = sorted(e)
+    spread = [(r.get("ke_spread_ratio"), r["err_speed_pct"]) for r in rows
+              if r.get("ke_spread_ratio") is not None]
+    wide = [e for s_, e in spread if s_ > 1.5]
+    narrow = [e for s_, e in spread if s_ <= 1.5]
+    ke_corr = None
+    if len(spread) >= 5:
+        ke_corr = rank_corr([s_ for s_, _ in spread], [e for _, e in spread])
     worst = sorted(rows, key=lambda r: -(r.get("err_speed_pct") or 0.0))[:3]
     bad = [r for r in rows if (r.get("err_speed_pct") or 0.0) >= 30.0]
     return {
@@ -217,7 +226,15 @@ def summary(rows, audit=None):
         "worst_rows": [{"motor": r.get("motor"), "err_speed_pct": r.get("err_speed_pct"),
                         "n_props_train": r.get("n_props_train"),
                         "n_voltages_train": r.get("n_voltages_train"),
-                        "cond_2x2": r.get("cond_2x2")} for r in worst],
+                        "cond_2x2": r.get("cond_2x2"),
+                        "ke_spread_ratio": r.get("ke_spread_ratio"),
+                        "ke_by_prop": r.get("ke_by_prop")} for r in worst],
+        "n_ke_spread_groups": len(spread),
+        "n_wide_ke_spread": len(wide),
+        "n_narrow_ke_spread": len(narrow),
+        "median_err_wide_ke_spread_pct": statistics.median(wide) if wide else None,
+        "median_err_narrow_ke_spread_pct": statistics.median(narrow) if narrow else None,
+        "rank_corr_err_vs_ke_spread": ke_corr,
         "bad_rows": len(bad),
         "bad_rows_single_voltage": sum(1 for r in bad
                                        if (r.get("n_voltages_train") or 0) == 1),
@@ -323,14 +340,28 @@ def markdown(rows, summ, dataset_note, audit=None):
                 summ["heldout_rows_inside"], summ["pooled_err_inside_pct"] or 0.0))
     if summ.get("worst_rows"):
         lines.append("### The worst rows, and what makes them worst\n")
-        lines.append("| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) |")
-        lines.append("|---|---|---|---|---|")
+        lines.append("| motor | speed err | propellers in fit | battery voltages in fit | cond(R, Ke) "
+                     "| Ke spread across propellers |")
+        lines.append("|---|---|---|---|---|---|")
         for w in summ["worst_rows"]:
             cond = "n/a" if w["cond_2x2"] is None else "%.3g" % w["cond_2x2"]
-            lines.append("| {m} | {e:.1f}% | {p} | {v} | {c} |".format(
+            spread = "n/a" if w.get("ke_spread_ratio") is None else "%.2fx" % w["ke_spread_ratio"]
+            lines.append("| {m} | {e:.1f}% | {p} | {v} | {c} | {s} |".format(
                 m=w["motor"], e=w["err_speed_pct"], p=w["n_props_train"],
-                v=w["n_voltages_train"], c=cond))
+                v=w["n_voltages_train"], c=cond, s=spread))
         lines.append("")
+        if summ.get("n_wide_ke_spread"):
+            lines.append(
+                "The last column is the back-EMF constant each propeller's own rows imply, as the "
+                "ratio of the largest to the smallest. One motor measured honestly gives the same Ke "
+                "from every propeller; a ratio well above 1 says the rows disagree about the machine "
+                "they came from, and no single R and Ke can satisfy all of them. It tracks the error: "
+                "across the %d groups with more than one propeller the rank correlation between that "
+                "ratio and the held-out error is %.2f, the %d groups above 1.5x have a median error of "
+                "%.1f%% and the %d at or below it have %.1f%%.\n"
+                % (summ["n_ke_spread_groups"], summ.get("rank_corr_err_vs_ke_spread") or 0.0,
+                   summ["n_wide_ke_spread"], summ["median_err_wide_ke_spread_pct"],
+                   summ["n_narrow_ke_spread"], summ["median_err_narrow_ke_spread_pct"]))
         if summ["bad_rows_single_voltage"]:
             lines.append(
                 "%d of the %d groups above 30%% were fitted from a single battery voltage, where R "
@@ -341,10 +372,12 @@ def markdown(rows, summ, dataset_note, audit=None):
             lines.append(
                 "None of the %d groups above 30%% was fitted from a single battery voltage, and their "
                 "conditioning is ordinary, so the collinear-group explanation does not account for the "
-                "worst rows on this dataset. What is left is the pair the limits section already names: "
-                "rows that are internally inconsistent, or a load range too narrow to pin the two "
-                "parameters down. Neither is measured here, so the cause stays unidentified rather than "
-                "asserted.\n" % summ["bad_rows"])
+                "worst rows on this dataset. The Ke spread does: the worst group's propellers imply "
+                "constants 3x apart, which is not a machine any two parameters describe, and the error "
+                "falls away as the spread closes. What the dataset cannot say is why those rows "
+                "disagree - a mislabelled propeller, a hot winding, a different unit - because the "
+                "bench notes are not in it. The rows are inconsistent; the reason is still the "
+                "dataset's to answer.\n" % summ["bad_rows"])
     lines.append("| motor | kv label | R (mOhm) | Ke (V s/rad) | fitted Kv | speed err | current err | resid (mV) | rows train/test |")
     lines.append("|---|---|---|---|---|---|---|---|---|")
     seen = set()
