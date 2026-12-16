@@ -21,16 +21,20 @@ from drivelab import vehicle  # noqa: E402
 
 PAGE = os.path.join(ROOT, "demo", "index.html")
 
-#: (motor index in the page's list, battery V, gear ratio, wheel m, mass kg, current A, pack ohm)
+#: (motor index in the page's list, battery V, gear ratio, wheel m, mass kg, current A, pack ohm,
+#: road grade percent)
 CASES = [
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0),
-    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020),
-    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040),
-    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0),
-    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010),
-    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0),
-    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0),
+    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020, 0.0),
+    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040, 0.0),
+    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0),
+    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010, 0.0),
+    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0, 0.0),
+    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 20.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 40.0),
+    (4, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 25.0),
 ]
 
 
@@ -49,10 +53,11 @@ def run_page(motors, sim, cases):
         "const MOTORS = " + motors + ";",
         sim,
         "const CASES = " + json.dumps([
-            {"k": k, "v": v, "gear": g, "wheel": w, "mass": m, "current": i, "rpack": r}
-            for (k, v, g, w, m, i, r) in cases]) + ";",
+            {"k": k, "v": v, "gear": g, "wheel": w, "mass": m, "current": i, "rpack": r,
+             "grade": gr}
+            for (k, v, g, w, m, i, r, gr) in cases]) + ";",
         "const out = CASES.map(c => { const p = {v: c.v, gear: c.gear, wheel: c.wheel,"
-        " mass: c.mass, current: c.current, rpack: c.rpack};",
+        " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade};",
         "  const r = simulate(MOTORS[c.k], p);",
         "  return {k: c.k, top: r.top, t10: r.t10, iTop: r.iTop}; });",
         "console.log(JSON.stringify(out));",
@@ -70,17 +75,17 @@ def main():
     motors, sim = page_source()
     page = run_page(motors, sim, CASES)
     rows = []
-    for (k, v, g, w, m, i, r), got in zip(CASES, page):
+    for (k, v, g, w, m, i, r, gr), got in zip(CASES, page):
         motor = json.loads(motors)[k]
         py = vehicle.simulate({"Ke": motor["Ke"], "R_ohm": motor["R"]},
                               battery_v=v, gear_ratio=g, wheel_radius_m=w, mass_kg=m,
-                              current_limit_a=i, pack_resistance_ohm=r,
+                              current_limit_a=i, pack_resistance_ohm=r, grade_pct=gr,
                               target_speed_mps=10.0)
         top_py = py["simulated_top_speed_kmh"]
         t10_py = py["simulated_0_to_target_s"]
         rows.append({
             "motor": motor["m"], "battery_v": v, "gear": g, "mass_kg": m, "current_a": i,
-            "pack_mohm": 1000.0 * r,
+            "pack_mohm": 1000.0 * r, "grade_pct": gr,
             "page_top_kmh": got["top"], "python_top_kmh": top_py,
             "top_diff_pct": 100.0 * abs(got["top"] - top_py) / top_py if top_py else 0.0,
             "page_t10_s": got["t10"], "python_t10_s": t10_py,
@@ -90,13 +95,13 @@ def main():
         })
     worst_top = max(r["top_diff_pct"] for r in rows)
     worst_t10 = max(r["t10_diff_pct"] for r in rows)
-    print("| motor | battery | gear | mass | current | pack | top, page | top, python | "
+    print("| motor | battery | gear | mass | current | pack | grade | top, page | top, python | "
           "0-10, page | 0-10, python |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for r in rows:
-        print("| %s | %.1f V | %g | %g kg | %g A | %g mOhm | %.2f km/h | %.2f km/h | %s | %s |"
+        print("| %s | %.1f V | %g | %g kg | %g A | %g mOhm | %g%% | %.2f km/h | %.2f km/h | %s | %s |"
               % (r["motor"], r["battery_v"], r["gear"], r["mass_kg"], r["current_a"],
-                 r["pack_mohm"], r["page_top_kmh"], r["python_top_kmh"],
+                 r["pack_mohm"], r["grade_pct"], r["page_top_kmh"], r["python_top_kmh"],
                  "never" if r["page_t10_s"] is None else "%.2f s" % r["page_t10_s"],
                  "never" if r["python_t10_s"] is None else "%.3f s" % r["python_t10_s"]))
     print("")
