@@ -199,7 +199,6 @@ rather than a single number.
 ```bash
 python3 -m drivelab gear --target 30 40 50
 ```
-
 ```
 T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 30 km/h needs a gear ratio at most 7.77.
 
@@ -208,6 +207,8 @@ T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 30 km/h needs a gear r
 | reaches the target | at most 7.77 | 30 km/h or more |
 | fastest this car goes | 2.00 | 64.2 km/h |
 
+This group clears every bar in the audit, so the answer rests on a model this package would quote.
+
 T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 40 km/h needs a gear ratio between 0.81 and 5.62.
 
 | | gear ratio | top speed there |
@@ -215,18 +216,27 @@ T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 40 km/h needs a gear r
 | reaches the target | 0.81 to 5.62 | 40 km/h or more |
 | fastest this car goes | 2.00 | 64.2 km/h |
 
+This group clears every bar in the audit, so the answer rests on a model this package would quote.
+
 T-Motor IT'S 2306.5, 11.1 V, 1.2 kg, 30 A limit: reaching 50 km/h needs a gear ratio between 1.23 and 4.18.
 
 | | gear ratio | top speed there |
 | --- | --- | --- |
 | reaches the target | 1.23 to 4.18 | 50 km/h or more |
 | fastest this car goes | 2.00 | 64.2 km/h |
+
+This group clears every bar in the audit, so the answer rests on a model this package would quote.
 ```
 
 The interval narrows as the target rises, which is the useful part: at 30 km/h almost any ratio works,
 and by 50 km/h the car has to be geared close to its peak-power point. An end of the interval that
 lands on the edge of the search grid is reported as "at most" or "at least" instead of as a number,
 because the grid's edge is not the model's answer.
+
+Each answer also carries the audit's verdict on the group it came from, because a ratio is only as
+good as the motor model behind it: this group clears every bar, so the ratio is one the package would
+quote. Ask for a rank that fails a bar and the same command says which one, rather than answering with
+a number from a model it would not otherwise put in a README.
 
 ### The same question across motors
 
@@ -958,7 +968,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 87 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 88 of them
 python3 tests/test_drivelab.py
 ```
 

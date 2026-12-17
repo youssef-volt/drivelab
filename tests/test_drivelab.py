@@ -1351,6 +1351,17 @@ def test_pick_uses_the_same_audit_verdict_as_the_demo_page():
                                                                    list(g["unmeasured"])), row["motor"]
 
 
+def test_the_readme_gear_block_is_the_commands_own_output():
+    # the gear block now carries the audit's verdict on the group, so it is generated, not pasted
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "gear", "--target", "30", "40", "50"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the gear block in the README is not what the command prints"
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

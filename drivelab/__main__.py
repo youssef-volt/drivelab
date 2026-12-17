@@ -5,6 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from . import pick
+from .pick import SHORT_BAR
 from . import audit, data, fit, gearing, report, sensitivity, thermal, vehicle
 
 
@@ -275,7 +276,13 @@ def cmd_gear(args):
         reps.append(rep)
         if args.json:
             continue
-        print(gearing.to_markdown(rep, row["motor"]))
+        g = audit.group(row)
+        verdict = ("This group clears every bar in the audit, so the answer rests on a model this "
+                   "package would quote." if g["passes"] else
+                   "This group fails the audit on %s, so the ratio above rests on a model this "
+                   "package would not quote a car number from." % ", ".join(
+                       SHORT_BAR.get(b, b) for b in list(g["fails"]) + list(g["unmeasured"])))
+        print(gearing.to_markdown(rep, row["motor"], verdict=verdict))
         print("")
     if args.json:
         print(json.dumps(reps, indent=1))

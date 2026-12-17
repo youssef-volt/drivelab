@@ -72,7 +72,7 @@ def reach(motor, target_kmh, scan=SCAN, **car):
     }
 
 
-def to_markdown(rep, motor_label):
+def to_markdown(rep, motor_label, verdict=None):
     if rep is None:
         return ("No gear ratio on the scan grid reaches that speed with this car. Change the battery, "
                 "the mass or the current limit instead of the ratio.")
@@ -92,6 +92,12 @@ def to_markdown(rep, motor_label):
                  ("%.2f to %.2f" % (rep["gear_min"], rep["gear_max"])), rep["target_kmh"]),
              "| fastest this car goes | %.2f | %.1f km/h |" % (
                  rep["gear_for_top_speed"], rep["top_speed_kmh"])]
+    if verdict:
+        # the gear answer is only as good as the model it came from, and the audit is what says how
+        # good that is: a ratio worked out from a group whose own rows disagree is a ratio about a
+        # motor nobody has characterised
+        lines.append("")
+        lines.append(verdict)
     if not rep["contiguous"]:
         lines.append("")
         lines.append("The feasible ratios are not contiguous on the scan grid, so the interval above "
