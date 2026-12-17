@@ -847,18 +847,13 @@ threshold it acts on is assumed, like the thermal path itself: this is one lump 
 resistance and a capacitance nobody measured.
 ```
 
-The latch sits exactly on the limit because that is what a latch does. Give it a two-second response
-and the winding runs to 138.5 C - 18.5 K past the limit the protection exists to hold - and stays
-above it for 113.5 s of the 120 s run, because the current comes down slowly enough that the winding
-never gets back under. An integrator on the temperature error starts derating at 5.8 s, before the
-limit, and peaks under it: 120.7 C at 5 A/(K s), 117.9 at 20, 116.7 at 60.
-
-What the integrator costs is current it did not have to give up, in the seconds before the crossing,
-and a stiffer one pays that price earlier. All five settle at the same 14.7 A, which is the
-continuous rating and is set by the thermal path rather than by the protection. The soft threshold
-the integrator acts on is assumed, like the resistance and the capacitance: the shape of the
-protection is modelled here, not the winding.
-
+The two numbers that decide which of these a drive should have are the peak and the time above the
+limit, and they are not the same question. A latch never exceeds the limit but has no idea it is
+about to; a response time knows but arrives late, and 113.5 s above a limit is not a protection, it is
+a note that the winding was over it. The integrator is the only one of the three that acts before the
+crossing, which is why the peak comes out under the limit rather than at it - and the price, current
+given up early, is invisible in this table because it is paid in the seconds before the crossing
+rather than in the steady state every case reaches.
 
 ## Reproduce it
 
