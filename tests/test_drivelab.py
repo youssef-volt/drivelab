@@ -1390,6 +1390,56 @@ def test_a_series_resistance_costs_less_than_the_efficiency_it_stands_for():
     assert eff95["t10_delta_pct"] > res8["t10_delta_pct"] + 10.0, (eff95, res8)
 
 
+def test_the_switching_term_is_exactly_the_bus_scale_it_claims_to_be():
+    """The section's claim: an edge loss proportional to V and I is a bus scale, so it is one here."""
+    from drivelab import vehicle
+    motor = {"Ke": 0.006, "R_ohm": 0.08}
+    car = dict(sensitivity.DEMO)
+    eff = vehicle.switching_efficiency(20000.0, 60e-9)
+    assert abs(eff - (1.0 - 3 * 20000.0 * 60e-9)) < 1e-15
+    assert vehicle.switching_efficiency(0.0, 60e-9) == 1.0, "no switching frequency is an ideal switch"
+    switch = vehicle.simulate(motor, esc_switch_hz=20000.0, esc_switch_s=60e-9, **car)
+    scaled = vehicle.simulate(motor, esc_efficiency=eff, **car)
+    assert abs(switch["simulated_top_speed_kmh"] - scaled["simulated_top_speed_kmh"]) < 1e-9
+    assert abs(switch["simulated_0_to_target_s"] - scaled["simulated_0_to_target_s"]) < 1e-9
+    lossless = vehicle.simulate(motor, **car)
+    assert switch["simulated_top_speed_kmh"] < lossless["simulated_top_speed_kmh"]
+    assert vehicle.switching_efficiency(40000.0, 60e-9) < eff, "twice the frequency is twice the loss"
+
+
+def test_the_switching_and_conduction_terms_cross_over_with_current():
+    # the section says which term wins where: switching at the top speed, conduction at the launch
+    import json as _json
+    from drivelab import vehicle
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rows = _json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"]
+    motor = {"Ke": rows[0]["Ke"], "R_ohm": rows[0]["R_mohm"] / 1000.0}
+    car = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+               current_limit_a=30.0, target_speed_mps=10.0, t_end=30.0)
+    ref = vehicle.simulate(motor, **car)
+    i_top = ref["current_at_top_speed_a"]
+    hz, t_sw, v = 20000.0, 60e-9, car["battery_v"]
+
+    def watts(i):
+        return vehicle.ESC_LEGS * hz * t_sw * v * i, 0.008 * i * i
+
+    sw_top, cond_top = watts(i_top)
+    assert sw_top > cond_top, (i_top, sw_top, cond_top)
+    sw_launch, cond_launch = watts(car["current_limit_a"])
+    assert cond_launch > sw_launch, (car["current_limit_a"], sw_launch, cond_launch)
+
+
+def test_the_readme_switch_table_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "esc-loss", "--esc-rdson", "0.008",
+                          "--switch-hz", "10000", "20000", "40000", "--switch-s", "60e-9"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the switch table in the README is not what the command prints"
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

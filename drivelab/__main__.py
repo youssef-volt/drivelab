@@ -94,9 +94,11 @@ def cmd_esc_loss(args):
     car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
            "mass_kg": args.mass, "current_limit_a": args.current,
            "target_speed_mps": args.target, "t_end": 30.0}
-    if args.esc_rdson:
+    if args.esc_rdson or args.switch_hz:
         rep = vehicle.esc_models(motor, efficiencies=tuple(args.efficiencies),
-                                 resistances=tuple(args.esc_rdson), **car)
+                                 resistances=tuple(args.esc_rdson or ()),
+                                 switching=[(hz, args.switch_s) for hz in (args.switch_hz or ())],
+                                 **car)
         if args.json:
             print(json.dumps(rep, indent=1))
             return rep
@@ -556,6 +558,13 @@ def main():
     el.add_argument("--esc-rdson", type=float, nargs="+", default=None,
                     help="price the drive as a series resistance instead, ohm: the conduction loss "
                          "where it physically sits, against the constant-efficiency model")
+    el.add_argument("--switch-hz", type=float, nargs="+", default=None,
+                    help="price the bridge's switching loss at these PWM frequencies, Hz, with "
+                         "--switch-s: the term that is proportional to bus voltage and current, so "
+                         "it lands as a bus scale and the table prints the efficiency it is worth")
+    el.add_argument("--switch-s", type=float, default=60e-9,
+                    help="combined rise and fall time of one edge, s (assumed: 60 ns is a slow "
+                         "30 A MOSFET behind a plain gate driver)")
     el.add_argument("--json", action="store_true")
     el.set_defaults(func=cmd_esc_loss)
 

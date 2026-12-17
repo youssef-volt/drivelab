@@ -192,6 +192,22 @@ def inertia_markdown(rep):
     return "\n".join(lines)
 
 
+#: legs in a three-phase bridge. Each one switches once per PWM period, and each edge burns energy.
+ESC_LEGS = 3.0
+
+
+def switching_efficiency(f_switch_hz, t_switch_s):
+    """The bus scale a hard-switched bridge's edges are worth, at a fixed frequency and edge time.
+
+    Every edge burns ``V_bus * I * t``; with ``ESC_LEGS`` legs switching once per period the power is
+    ``ESC_LEGS * f * t * V_bus * I``, which is proportional to the bus voltage and to the current in
+    the same way a constant efficiency is. So the switching loss is not a new term: it is an
+    efficiency, and the frequency and edge time are what give it a number. Zero frequency or zero
+    edge time is an ideal switch.
+    """
+    return max(0.0, 1.0 - ESC_LEGS * f_switch_hz * t_switch_s)
+
+
 def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
@@ -199,7 +215,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              foldback_tau_s=0.0, foldback_release_k=0.0, foldback_integral_a_per_k_s=0.0,
              foldback_soft_k=5.0, pack_resistance_ohm=0.0, v0_v=0.0,
              rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2,
-             esc_efficiency=1.0, esc_resistance_ohm=0.0):
+             esc_efficiency=1.0, esc_resistance_ohm=0.0,
+             esc_switch_hz=0.0, esc_switch_s=0.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -233,9 +250,18 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     controller's conduction and switching losses together, as one number. Since the same current
     flows through the bridge as through the winding, a constant efficiency is exactly a bus voltage
     scaled by it, so it is applied to ``battery_v`` and nowhere else. One is the lossless controller
-    every number in this repository was computed with, and one is a model of something that does not
-    exist. It is a different quantity from ``drivetrain_eff``, which is mechanical, motor shaft to
-    road.
+    every number in this repository was computed with. It is a different quantity from
+    ``drivetrain_eff``, which is mechanical, motor shaft to road. It is a fair model of exactly one
+    of the drive's two losses: ``esc_switch_hz`` computes the switching half of it, and the constant
+    efficiency charges conduction the same way, which is where it goes wrong.
+
+    ``esc_switch_hz`` and ``esc_switch_s`` are the switching loss: the PWM frequency and the
+    combined rise and fall time of the bridge's edges. Every edge burns ``V_bus * I * t`` in the
+    device, and there are ``ESC_LEGS`` legs each switching once per period, so the power is
+    ``ESC_LEGS * f * t * V_bus * I`` - proportional to both the bus voltage and the current, which
+    makes it exactly a bus scale of ``1 - ESC_LEGS * f * t`` and nothing else. So a switching term
+    is not a new kind of loss in this model, it is the constant efficiency with a reason attached.
+    Both default to zero, which is the ideal switch.
 
     ``v0_v`` is the fixed voltage offset the fit also returns: the bench model is
     ``V_batt * duty = R I + Ke w + V0``, and V0 absorbs the ESC's drop and the measurement's own
@@ -291,7 +317,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     t_target = None
     trace = []
     step = 0
-    v_bus = battery_v * esc_efficiency
+    v_bus = battery_v * esc_efficiency * max(0.0, switching_efficiency(esc_switch_hz,
+                                                                     esc_switch_s))
     while t < t_end:
         w_motor = v / wheel_radius_m * gear_ratio
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
@@ -673,13 +700,17 @@ def esc_loss(motor, efficiencies=ESC_EFFICIENCIES, **car):
 ESC_RESISTANCES = (0.002, 0.004, 0.008)
 
 
-def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, **car):
+def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), **car):
     """The two ways to charge for the drive, on the same car, against a lossless run.
 
     A constant efficiency scales the bus, so it costs the same fraction everywhere and lands where
     the bus is the limit - at the top of the speed range. A series resistance costs I^2 R, so it is
     worst where the current is, which is the launch. The two models are not interchangeable and the
     difference is measurable: this runs both.
+
+    ``switching`` adds rows for the third model, as ``(frequency_hz, edge_time_s)`` pairs. That one
+    is proportional to both bus voltage and current, so it lands as a bus scale - the same shape as
+    the efficiency rows - and the label prints the efficiency it is worth.
     """
     ref = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0, **car)
     rows = []
@@ -690,6 +721,13 @@ def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, **car):
     for res in resistances:
         r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=res, **car)
         rows.append({"kind": "resistance", "value": res, "top_kmh": r["simulated_top_speed_kmh"],
+                     "t10_s": r["simulated_0_to_target_s"]})
+    for hz, t_sw in switching:
+        r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0,
+                     esc_switch_hz=hz, esc_switch_s=t_sw, **car)
+        rows.append({"kind": "switching", "value": switching_efficiency(hz, t_sw),
+                     "switch_hz": hz, "switch_s": t_sw,
+                     "top_kmh": r["simulated_top_speed_kmh"],
                      "t10_s": r["simulated_0_to_target_s"]})
     for row in rows:
         row["top_delta_pct"] = (100.0 * (row["top_kmh"] - ref["simulated_top_speed_kmh"])
@@ -705,8 +743,13 @@ def esc_models_markdown(rep):
     lines = ["| drive model | top speed | against lossless | 0-10 m/s | against lossless |",
              "| --- | --- | --- | --- | --- |"]
     for r in rep["rows"]:
-        label = ("%.0f%% efficiency" % (100.0 * r["value"]) if r["kind"] == "efficiency"
-                 else "%.0f mOhm series" % (1e3 * r["value"]))
+        if r["kind"] == "efficiency":
+            label = "%.0f%% efficiency" % (100.0 * r["value"])
+        elif r["kind"] == "resistance":
+            label = "%.0f mOhm series" % (1e3 * r["value"])
+        else:
+            label = "%.0f kHz @ %.0f ns (%.2f%%)" % (
+                r["switch_hz"] / 1e3, r["switch_s"] * 1e9, 100.0 * r["value"])
         lines.append("| %s | %.2f km/h | %+.1f%% | %s | %s |" % (
             label, r["top_kmh"], r["top_delta_pct"],
             "never reaches it" if r["t10_s"] is None else "%.3f s" % r["t10_s"],

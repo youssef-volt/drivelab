@@ -512,9 +512,51 @@ where the bus is the limit. On a car whose target is close to its top speed the 
 error, and the table says by how much.
 
 What the table cannot say is which model is right for a particular ESC. Neither has a switching term: the resistance charges conduction only, and a real bridge also loses switching energy every edge, at a
-rate that rises with frequency and with bus voltage. At 20 kHz that term is not obviously smaller than
-the conduction one, and nothing here measures it, so the honest reading is a bracket - the drive costs
-somewhere between the series rows and the efficiency rows, and the truth needs a datasheet or a bench.
+rate that rises with frequency and with bus voltage. That was a bracket in the last paragraph of this
+section for one cycle. It is now the third row kind, because the term turns out to be the easy one:
+every edge burns `V_bus * I * t`, three legs switch once per PWM period, so the power is
+`3 * f * t * V_bus * I` - proportional to the bus voltage and to the current in exactly the way a
+constant efficiency is, and to nothing else. A switching term is therefore not a new kind of loss in
+this model, it is an efficiency with a reason attached, and the frequency and edge time are what give
+it a number:
+
+```bash
+python3 -m drivelab esc-loss --esc-rdson 0.008 --switch-hz 10000 20000 40000 --switch-s 60e-9
+```
+
+```
+| drive model | top speed | against lossless | 0-10 m/s | against lossless |
+| --- | --- | --- | --- | --- |
+| 100% efficiency | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 98% efficiency | 37.10 km/h | -1.9% | 1.410 s | +5.1% |
+| 95% efficiency | 36.01 km/h | -4.8% | 2.201 s | +64.0% |
+| 90% efficiency | 34.19 km/h | -9.6% | never reaches it | - |
+| 85% efficiency | 32.36 km/h | -14.5% | never reaches it | - |
+| 8 mOhm series | 37.73 km/h | -0.2% | 1.358 s | +1.2% |
+| 10 kHz @ 60 ns (99.82%) | 37.76 km/h | -0.2% | 1.347 s | +0.4% |
+| 20 kHz @ 60 ns (99.64%) | 37.70 km/h | -0.3% | 1.351 s | +0.7% |
+| 40 kHz @ 60 ns (99.28%) | 37.57 km/h | -0.7% | 1.361 s | +1.4% |
+```
+
+At 20 kHz with 60 ns edges the bridge is worth 99.64%, which costs the car 0.34% of its top speed and
+0.7% of its launch time - the same order as the 8 mOhm series row, which is the point: the bracket
+closes near the series rows and nowhere near the efficiency rows. And the two terms are not the same
+term with a different constant. At the top-speed current of 3.6 A the bridge loses 0.15 W to switching
+and 0.11 W to conduction, so switching is the larger of the two where the bus is the limit; at the
+30 A launch limit it is 1.2 W against 7.2 W, so conduction is the larger one where the current is. A
+drive with both - 8 mOhm and 20 kHz at 60 ns - costs 0.59% of top speed and 1.9% of the launch time,
+against the 4.8% and 64% the 95% row charges for the same car. Frequency is what decides which of the
+two wins as a drive is pushed, which is why the table sweeps it: at 40 kHz the switching term is worth
+0.7% of top speed on its own, twice the 20 kHz row, and it keeps growing while the conduction row does
+not move at all.
+
+What the switching rows cannot say: the loss is assumed proportional to current, which is a
+hard-switched bridge with no output capacitance and no reverse recovery, so a real drive at light load
+loses more than this says; the constant is three legs at one edge time each, and a bridge whose two
+devices per leg both switch hard can be up to twice it; 60 ns is assumed, not read from a datasheet,
+and a slow gate drive would double it; and the frequency is the drive's own, not a choice this model
+makes. Dead time and the diode's forward drop are still missing, and at 3.6 A the drop of a real
+device is not obviously small against the 0.11 W of conduction there.
 
 ### What unit-to-unit variation does
 
@@ -1002,7 +1044,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 90 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 93 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1015,7 +1057,7 @@ Requires Python 3.10+, numpy and matplotlib.
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--esc-efficiency`, which scales the bus and is priced in `esc-loss`: it is not a switching-loss model, since it has no frequency, current or duty dependence. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--esc-efficiency`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither has a duty dependence, and dead time and the diode drop are not modelled. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high
