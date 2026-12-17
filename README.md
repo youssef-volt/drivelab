@@ -38,6 +38,13 @@ drivelab does two things and refuses to blur them.
 
 It also answers the question the other way round. Set a target top speed, a gear ratio and a grade, and it runs the simulation over all 51 fitted motors, lists the ones that reach it, and prints each one's held-out bench error next to the answer: a motor that reaches 40 km/h but whose model is off by 20% is a worse answer than one that reaches it with a 1% model, and the table says which is which.
 
+A fifth card says how much of the launch the motor is not in charge of: the share of the 0-10 m/s
+time the drive is asking for more force than the tyre can give. At the default car the card reads 87%,
+and the package's `launch` reports the same split as 1.160 s of 1.342 s, which is 86%: the one point
+between them is the page's 5 ms step against the package's 1 ms, the same difference the parity table
+shows everywhere else. The page's own copy of the model is compared against the package on the
+underlying quantity too, 0.003 s apart across the fourteen cars.
+
 That table also carries the audit's verdict, because a small held-out error is not the whole story: the best-fitting motor in it fails the `Ke` bar, so its car number rests on a parameter the fit pins to worse than 10%, and the column says so in place of a tick. The motor picker shows the same verdict for whichever motor is selected, so the page never quotes a car number without saying whether the model behind it survived the audit.
 
 The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, and it is step 5 of the reproduce block. Run it after any change to the page: this picture drifted once already, sitting a day behind a slider the page had gained, and a test now holds every image here to a command in that block.
@@ -715,7 +722,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 73 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 74 of them
 python3 tests/test_drivelab.py
 ```
 

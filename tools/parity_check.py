@@ -63,7 +63,8 @@ def run_page(motors, sim, cases):
         "const out = CASES.map(c => { const p = {v: c.v, gear: c.gear, wheel: c.wheel,"
         " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade, ri: c.ri};",
         "  const r = simulate(MOTORS[c.k], p);",
-        "  return {k: c.k, top: r.top, t10: r.t10, iTop: r.iTop}; });",
+        "  return {k: c.k, top: r.top, t10: r.t10, iTop: r.iTop,"
+        " tTraction: r.tTraction, vRelease: r.vRelease}; });",
         "console.log(JSON.stringify(out));",
     ])
     with tempfile.TemporaryDirectory() as tmp:
@@ -96,9 +97,15 @@ def main():
             "t10_diff_pct": (100.0 * abs((got["t10"] or 0.0) - t10_py) / t10_py
                              if (t10_py and got["t10"] is not None) else 0.0),
             "t10_both_missing": t10_py is None and got["t10"] is None,
+            "page_traction_s": got["tTraction"], "python_traction_s": py["traction_limited_time_s"],
+            "page_release_kmh": None if got["vRelease"] is None else 3.6 * got["vRelease"],
+            "python_release_kmh": py["traction_release_speed_kmh"],
         })
     worst_top = max(r["top_diff_pct"] for r in rows)
     worst_t10 = max(r["t10_diff_pct"] for r in rows)
+    worst_traction = max(abs(r["page_traction_s"] - r["python_traction_s"]) for r in rows)
+    worst_release = max(abs((r["page_release_kmh"] or 0.0) - (r["python_release_kmh"] or 0.0))
+                        for r in rows)
     print("| motor | battery | gear | mass | current | pack | grade | top, page | top, python | "
           "0-10, page | 0-10, python |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -112,7 +119,13 @@ def main():
     print("Worst top-speed difference %.2f%%, worst 0-10 m/s difference %.2f%%. The two models "
           "differ by their step: the page integrates at 5 ms, the package at 1 ms." %
           (worst_top, worst_t10))
-    return 0 if (worst_top < 1.0 and worst_t10 < 2.0) else 1
+    print("")
+    print("The traction card on the page is the same quantity the package reports, so it is compared "
+          "too: the worst disagreement in traction-limited time is %.3f s and in the speed the cap "
+          "lets go at %.2f km/h, both inside the step difference." %
+          (worst_traction, worst_release))
+    return 0 if (worst_top < 1.0 and worst_t10 < 2.0 and worst_traction < 0.15
+                 and worst_release < 2.0) else 1
 
 
 if __name__ == "__main__":

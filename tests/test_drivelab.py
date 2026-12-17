@@ -1056,6 +1056,25 @@ def test_the_page_carries_the_rotor_inertia_term_it_documents():
     assert "4e-6" in parity and "8e-6" in parity, "no parity case has a rotor in it"
 
 
+def test_the_page_reports_the_share_of_the_launch_the_tyre_is_in_charge_of():
+    """The card has to be in the page, and the README has to quote the number it shows."""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
+    assert "tTraction" in page and 'id="trac"' in page, "the traction card is gone from the page"
+    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+    assert "fifth card" in readme and "87%" in readme and "1.160 s of 1.342 s" in readme, \
+        "the README does not quote the card and the package's split"
+    # and the number in the card is the package's own traction-limited time over its 0-10 time
+    import json
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    res = vehicle.simulate(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                           mass_kg=1.2, current_limit_a=30.0, target_speed_mps=10.0)
+    share = 100.0 * res["traction_limited_time_s"] / res["simulated_0_to_target_s"]
+    assert abs(share - 86.0) < 1.0, share
+
+
 def test_the_readme_quotes_the_parity_numbers_the_script_prints():
     """The two models' agreement is quoted by hand in the README; the script is the source of it."""
     import os
