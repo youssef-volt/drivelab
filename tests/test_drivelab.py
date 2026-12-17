@@ -915,6 +915,34 @@ def test_the_layout_block_lists_every_module_and_tool():
     assert not missing, missing
 
 
+def test_a_sagging_pack_is_a_different_limit_from_a_hot_winding():
+    """The hold current is fixed by the hill; the pack decides whether the volts are there."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    rep = vehicle.hold_sag(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                           mass_kg=6.0, grade_pct=30.0)
+    currents = {round(r["current_a"], 2) for r in rep["rows"]}
+    assert len(currents) == 1, currents          # the hill sets the current, not the pack
+    assert rep["rows"][0]["can_hold"] is True and rep["rows"][-1]["can_hold"] is False, rep["rows"]
+    broke = [r for r in rep["rows"] if not r["can_hold"]][0]
+    assert 0.12 < broke["pack_ohm"] < 0.20, broke["pack_ohm"]
+    th = vehicle.hold(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=6.0,
+                      grade_pct=30.0, current_limit_a=30.0)
+    assert th["can_hold"] is True and th["hold_time_s"] is not None, th
+
+
+def test_the_readme_hold_sag_block_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "hold-sag", "--fit",
+                          "results/fit_results.json", "--grade", "30", "--mass", "6"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_voltage_offset_the_car_leaves_out_is_priced():
     """V0 is the fit's third number and the car does not use it; the size of that choice is measured."""
     import json

@@ -4,6 +4,7 @@ This is a simulation with stated assumptions. It is NOT validated against a real
 vehicle, and nothing here should be reported as a measured result.
 """
 import math
+import textwrap
 
 from . import thermal as _thermal
 
@@ -487,7 +488,8 @@ def launch_markdown(rows, target_speed_mps=10.0):
 
 
 def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
-         current_limit_a=30.0, crr=0.02, drivetrain_eff=0.9, thermal=None):
+         current_limit_a=30.0, crr=0.02, drivetrain_eff=0.9, thermal=None,
+         pack_resistance_ohm=0.0):
     """Current, torque and time the drive can hold the car still on a grade.
 
     Everywhere else in this module the car is moving. The question a drivetrain buyer asks first is
@@ -509,7 +511,8 @@ def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
     torque_motor = (f_hold * wheel_radius_m / (gear_ratio * drivetrain_eff)
                     if gear_ratio else float("inf"))
     i_needed = torque_motor / motor["Ke"] if motor["Ke"] else float("inf")
-    v_needed = motor["R_ohm"] * i_needed          # no back-EMF: the car is not moving
+    # no back-EMF, because the car is not moving: the whole pack voltage drops across the resistances
+    v_needed = (motor["R_ohm"] + pack_resistance_ohm) * i_needed
     i_cont = _thermal.continuous_current(motor["R_ohm"], th["rth_k_per_w"], th["t_amb_c"],
                                          th["t_max_c"], hot=True)
     p_loss = i_needed * i_needed * motor["R_ohm"]
@@ -521,11 +524,61 @@ def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
             1.0 - (th["t_max_c"] - th["t_amb_c"]) / rise)
     return {"grade_pct": grade_pct, "force_n": f_hold, "current_a": i_needed,
             "current_limit_a": current_limit_a, "voltage_v": v_needed,
+            "pack_resistance_ohm": pack_resistance_ohm,
             "continuous_a": i_cont, "hold_time_s": t_limit,
             "within_current_limit": bool(i_needed <= current_limit_a),
             "within_voltage": bool(v_needed <= motor["vmax"]),
             "steady_winding_c": th["t_amb_c"] + rise,
             "can_hold": bool(i_needed <= current_limit_a and v_needed <= motor["vmax"])}
+
+
+def hold_sag(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
+             current_limit_a=30.0, packs=(0.0, 0.02, 0.05, 0.10, 0.16, 0.20), **kw):
+    """How much pack resistance it takes before the drive can no longer hold the hill.
+
+    The hold current is set by the torque the hill needs, and at zero speed the pack's own resistance
+    is in series with the winding, so the volts that current needs are (R + R_pack) * I. Past the
+    rail the drive cannot push it however long it has, which is a different failure from the winding
+    overheating: one is a limit on time, the other is a limit on the hill.
+    """
+    rows = []
+    for r_pack in packs:
+        r = hold(motor, battery_v=battery_v, gear_ratio=gear_ratio, wheel_radius_m=wheel_radius_m,
+                 mass_kg=mass_kg, grade_pct=grade_pct, current_limit_a=current_limit_a,
+                 pack_resistance_ohm=r_pack, **kw)
+        rows.append({"pack_ohm": r_pack, "current_a": r["current_a"],
+                     "voltage_v": r["voltage_v"], "vmax": motor["vmax"],
+                     "can_hold": r["can_hold"],
+                     "headroom_v": motor["vmax"] - r["voltage_v"]})
+    return {"grade_pct": grade_pct, "mass_kg": mass_kg, "rows": rows}
+
+
+def hold_sag_markdown(rep):
+    lines = ["| pack resistance | current to hold | volts it needs | of the rail | holds |",
+             "| --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f mOhm | %.2f A | %.2f V | %.0f%% | %s |"
+                     % (1000 * r["pack_ohm"], r["current_a"], r["voltage_v"],
+                        100.0 * r["voltage_v"] / r["vmax"], "yes" if r["can_hold"] else "no"))
+    broke = next((r for r in rep["rows"] if not r["can_hold"]), None)
+    first = rep["rows"][0]
+    lines.append("")
+    if broke is None:
+        lines.append(textwrap.fill(
+            "On a %.0f%% grade with a %.1f kg car the drive needs %.2f A to hold, and that current "
+            "needs %.2f V of the %.2f V rail with no pack resistance. None of the pack resistances "
+            "tried pushed it past the rail, so the pack is not what limits this hill."
+            % (rep["grade_pct"], rep["mass_kg"], first["current_a"], first["voltage_v"],
+               first["vmax"]), width=92))
+    else:
+        lines.append(textwrap.fill(
+            "On a %.0f%% grade with a %.1f kg car the drive needs %.2f A to hold. With no pack "
+            "resistance that is %.2f V of the %.2f V rail; at %.0f mOhm it is %.2f V and the drive "
+            "cannot push it at all, however long the winding lasts. So the pack sets a limit on the "
+            "hill, not a limit on time, and it is a different failure from the thermal one."
+            % (rep["grade_pct"], rep["mass_kg"], first["current_a"], first["voltage_v"],
+               first["vmax"], 1000 * broke["pack_ohm"], broke["voltage_v"]), width=92))
+    return "\n".join(lines)
 
 
 def hold_markdown(rows):

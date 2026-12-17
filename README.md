@@ -351,6 +351,38 @@ held-out fit error beside it, not the speed. For the other thirty-one it makes n
 which is why the car keeps the offset out rather than carrying a parameter that is unphysical in some
 rows.
 
+### The hill the pack cannot hold, as opposed to the one the winding cannot
+
+The holding numbers above are thermal: how long before the winding gives up. There is a second way to
+fail, and it has nothing to do with time. At zero speed there is no back-EMF, so the whole pack
+voltage drops across the winding and the pack's own resistance, and the current the hill needs has to
+fit under the rail. `hold-sag` puts pack resistance in and finds where it stops fitting:
+
+```bash
+python3 -m drivelab hold-sag --fit results/fit_results.json --grade 30 --mass 6
+```
+
+```
+| pack resistance | current to hold | volts it needs | of the rail | holds |
+| --- | --- | --- | --- | --- |
+| 0 mOhm | 20.03 A | 3.21 V | 50% | yes |
+| 20 mOhm | 20.03 A | 3.61 V | 56% | yes |
+| 50 mOhm | 20.03 A | 4.21 V | 66% | yes |
+| 100 mOhm | 20.03 A | 5.21 V | 81% | yes |
+| 160 mOhm | 20.03 A | 6.42 V | 100% | no |
+| 200 mOhm | 20.03 A | 7.22 V | 113% | no |
+
+On a 30% grade with a 6.0 kg car the drive needs 20.03 A to hold. With no pack resistance
+that is 3.21 V of the 6.41 V rail; at 160 mOhm it is 6.42 V and the drive cannot push it at
+all, however long the winding lasts. So the pack sets a limit on the hill, not a limit on
+time, and it is a different failure from the thermal one.
+```
+
+The 6 kg car's 30% hold needs 20.03 A whatever the pack does, so the volts are linear in the pack
+resistance: 3.21 V of the 6.41 V rail on a perfect pack, and past the rail at about 160 mOhm. That is
+ten times a realistic pack, which is why the thermal limit is the one that binds - but it is a
+different limit, and a heavier car or a lower battery moves the crossover down rather than away.
+
 ### Which assumption the answer actually leans on
 
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
@@ -760,7 +792,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 76 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 78 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -780,6 +812,10 @@ Requires Python 3.10+, numpy and matplotlib.
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
   somewhere else in that plane, and nothing in this repository measures a car.
 - **Collinear groups fail, but they are not the worst rows here.** When a motor's rows come from one propeller at one voltage, `R` and `Ke` trade off and the fit can be badly wrong. The report lists the three worst groups with the propellers and battery voltages their fit saw, and none of the eight groups above 30% is a single-voltage group: their conditioning is ordinary, so the collinear explanation does not account for the 184.9% row. What does account for it is that the group's own rows disagree: its three propellers imply back-EMF constants 3.0x apart, and the per-propeller spread tracks the error over the dataset (rank correlation 0.71; median error 30.6% above 1.5x, 6.8% at or below it). Why those rows disagree is not in the dataset.
+- **Holding still has two limits, and only one of them is about time.** The thermal one is below.
+  `hold-sag` prices the other: at zero speed the pack's resistance is in series, and the current the
+  hill needs must fit under the rail. On the 6 kg car's 30% hold that happens at about 160 mOhm of
+  pack, ten times a realistic pack, so the thermal limit is the one that binds here.
 - **Holding still is arithmetic, on an assumed thermal path.** `hold` reports the current a grade
   takes and how long the winding lasts at it, from the same 2 K/W and 8 J/K nobody measured here, so
   the 21 s at 30% on the 6 kg car is a model output and not a brake's rating. It is also a steady
@@ -829,7 +865,7 @@ drivelab/audit.py           which fitted groups are usable, and which bars say s
 drivelab/gearing.py         which gear ratios reach a target speed, and the fastest one
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim, launch, v0, gear, thermal, sensitivity, audit
+drivelab/__main__.py        CLI: fit, sim, launch, v0, hold, hold-sag, gear, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/make_gif.py           rebuilds the gear-sweep animation from the same result files

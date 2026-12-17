@@ -49,6 +49,22 @@ def cmd_fit(args):
     return rows
 
 
+def cmd_hold_sag(args):
+    """How much pack resistance it takes before the drive cannot hold the hill at all."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0, "vmax": args.battery / 3 ** 0.5}
+    rep = vehicle.hold_sag(motor, battery_v=args.battery, gear_ratio=args.gear,
+                           wheel_radius_m=args.wheel, mass_kg=args.mass,
+                           grade_pct=args.grade, current_limit_a=args.current)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.hold_sag_markdown(rep))
+    return rep
+
+
 def cmd_v0(args):
     """What the fitted voltage offset would do if the simulation used it."""
     with open(args.fit) as fh:
@@ -410,6 +426,18 @@ def main():
     hd.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
     hd.add_argument("--json", action="store_true")
     hd.set_defaults(func=cmd_hold)
+
+    hs = sub.add_parser("hold-sag", help="how much pack resistance breaks the hold on a grade")
+    hs.add_argument("--fit", default="results/fit_results.json")
+    hs.add_argument("--rank", type=int, default=0)
+    hs.add_argument("--battery", type=float, default=11.1)
+    hs.add_argument("--gear", type=float, default=6.0)
+    hs.add_argument("--wheel", type=float, default=0.035)
+    hs.add_argument("--mass", type=float, default=6.0)
+    hs.add_argument("--current", type=float, default=30.0)
+    hs.add_argument("--grade", type=float, default=30.0)
+    hs.add_argument("--json", action="store_true")
+    hs.set_defaults(func=cmd_hold_sag)
 
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")
