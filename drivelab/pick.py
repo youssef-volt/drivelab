@@ -11,6 +11,8 @@ The ranking is by the fit's held-out speed error and not by the predicted speed.
 the target with a 60% error has not shown that a car with that motor reaches it; it has shown that a
 model nobody should use for that motor says so.
 """
+import textwrap
+
 from . import gearing
 
 #: the error above which a group is reported as not usable for a design decision, percent
@@ -41,11 +43,12 @@ def pick(rows, target_kmh, gear, **car):
 
 def to_markdown(rep, show=8):
     car = rep["car"]
-    lines = ["%d of %d fitted groups reach %.0f km/h at a %.2f gear ratio, %.1f V, %.1f kg, %.0f A: "
-             "%d of those with a fit inside %.0f%% held-out error. Ranked by the fit, not by the "
-             "predicted speed."
-             % (rep["n_reach"], rep["n_groups"], rep["target_kmh"], rep["gear"], car["battery_v"],
-                car["mass_kg"], car["current_limit_a"], rep["n_reach_usable"], USABLE_ERR_PCT), "",
+    lines = [textwrap.fill(
+        "%d of %d fitted groups reach %.0f km/h at a %.2f gear ratio, %.1f V, %.1f kg, %.0f A: %d of "
+        "those with a fit inside %.0f%% held-out error. Ranked by the fit, not by the predicted speed."
+        % (rep["n_reach"], rep["n_groups"], rep["target_kmh"], rep["gear"], car["battery_v"],
+           car["mass_kg"], car["current_limit_a"], rep["n_reach_usable"], USABLE_ERR_PCT),
+        width=100), "",
              "| motor | held-out prop | top speed there | held-out error |",
              "| --- | --- | --- | --- |"]
     shown = 0

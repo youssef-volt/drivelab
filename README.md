@@ -241,7 +241,8 @@ python3 -m drivelab pick --target 60 --gear 2.0
 ```
 
 ```
-30 of 51 fitted groups reach 60 km/h at a 2.00 gear ratio, 11.1 V, 1.2 kg, 30 A: 29 of those with a fit inside 30% held-out error. Ranked by the fit, not by the predicted speed.
+30 of 51 fitted groups reach 60 km/h at a 2.00 gear ratio, 11.1 V, 1.2 kg, 30 A: 29 of those with a
+fit inside 30% held-out error. Ranked by the fit, not by the predicted speed.
 
 | motor | held-out prop | top speed there | held-out error |
 | --- | --- | --- | --- |
