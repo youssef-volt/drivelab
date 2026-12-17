@@ -34,7 +34,7 @@ drivelab does two things and refuses to blur them.
 
 ## The demo
 
-`demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, pack-resistance, gear, wheel, mass, rotor-inertia, current-limit and road-grade sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
+`demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, pack-resistance, device-drop, gear, wheel, mass, rotor-inertia, current-limit and road-grade sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
 
 It also answers the question the other way round. Set a target top speed, a gear ratio and a grade, and it runs the simulation over all 51 fitted motors, lists the ones that reach it, and prints each one's held-out bench error next to the answer: a motor that reaches 40 km/h but whose model is off by 20% is a worse answer than one that reaches it with a 1% model, and the table says which is which.
 
@@ -43,13 +43,15 @@ time the drive is asking for more force than the tyre can give. At the default c
 and the package's `launch` reports the same split as 1.160 s of 1.342 s, which is 86%: the one point
 between them is the page's 5 ms step against the package's 1 ms, the same difference the parity table
 shows everywhere else. The page's own copy of the model is compared against the package on the
-underlying quantity too, 0.003 s apart across the fourteen cars.
+underlying quantity too, 0.003 s apart across the eighteen cars.
 
 That table also carries the audit's verdict, because a small held-out error is not the whole story: the best-fitting motor in it fails the `Ke` bar, so its car number rests on a parameter the fit pins to worse than 10%, and the column says so in place of a tick. The motor picker shows the same verdict for whichever motor is selected, so the page never quotes a car number without saying whether the model behind it survived the audit.
 
 The speed trace is drawn on a labelled scale: speed in km/h on the vertical axis, time in seconds on the horizontal, with the tick steps chosen from the data so a slow car and a fast one both read cleanly. `tools/make_screenshot.py` re-captures the image below from the page itself with headless Chrome, and it is step 5 of the reproduce block. Run it after any change to the page: this picture drifted once already, sitting a day behind a slider the page had gained, and a test now holds every image here to a command in that block.
 
-The page carries its own copy of the vehicle model, because it has to run with no server. That copy is what a reader plays with, so `tools/parity_check.py` runs it in node against `drivelab.vehicle.simulate` on fourteen cars and prints both answers: across the sixteen the top speed agrees to 0.61% and the 0-10 m/s time to 0.50%, and the whole of that gap is the step size, 5 ms in the page against 1 ms in the package. The grade rows are where it shows most: a car creeping up a 25% climb is the case the coarse step handles worst, and 0.61% is that row. It is a check that the two copies are the same model, not that either one is right - nothing here has been measured on a car.
+The device-drop slider is the term the `esc-loss` section prices, and the two agree: at 0.7 V the page reads 35.53 km/h against 35.54 in that section's table, and at 1.4 V 33.22 against 33.24, with the 0-10 m/s time never reached in any of the four. Same car, same answer, one computed in JavaScript at a 5 ms step and one in Python at 1 ms.
+
+The page carries its own copy of the vehicle model, because it has to run with no server. That copy is what a reader plays with, so `tools/parity_check.py` runs it in node against `drivelab.vehicle.simulate` on eighteen cars and prints both answers: across all eighteen the top speed agrees to 0.61% and the 0-10 m/s time to 0.50%, and the whole of that gap is the step size, 5 ms in the page against 1 ms in the package. The grade rows are where it shows most: a car creeping up a 25% climb is the case the coarse step handles worst, and 0.61% is that row. It is a check that the two copies are the same model, not that either one is right - nothing here has been measured on a car.
 
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="drivelab demo page: motor picker, sliders, speed trace, the motor search table and the measured fit table" width="760"></a>
@@ -822,7 +824,7 @@ The default is zero, so nothing else in this repository moved when the term was 
 carries its own copy of the model and carries the same term, behind a rotor-inertia slider in
 g cm2 (1 g cm2 = 1e-7 kg m2): set it to 40 and the 0-10 m/s card goes from 1.34 s to 1.47 s while the
 top speed does not move. The page's slider is the rotor alone - the wheels are a further 16 g at the
-defaults - and `tools/parity_check.py` now runs three of its fourteen cars with a rotor in them, so
+defaults - and `tools/parity_check.py` now runs three of its eighteen cars with a rotor in them, so
 the two copies are compared where the term binds and not only where it is zero.
 
 ## Which of the 51 groups are usable
@@ -1165,7 +1167,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 99 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 100 of them
 python3 tests/test_drivelab.py
 ```
 

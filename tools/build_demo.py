@@ -84,6 +84,7 @@ doc = f"""<!doctype html>
     <div class="row"><span>usable for a car number</span><span id="usable">—</span></div>
     <label for="v">battery (V)</label><input id="v" type="range" min="3.7" max="25" step="0.1" value="11.1"><div class="row"><span>3.7</span><span id="vv">11.1</span></div>
     <label for="rp">pack resistance (mOhm, assumed)</label><input id="rp" type="range" min="0" max="80" step="5" value="0"><div class="row"><span>0</span><span id="rpv">0</span></div>
+    <label for="drop">device drop (V, assumed)</label><input id="drop" type="range" min="0" max="2" step="0.1" value="0"><div class="row"><span>0</span><span id="dropv">0.0</span></div>
     <label for="esc">drive efficiency (assumed)</label><input id="esc" type="range" min="85" max="100" step="1" value="100"><div class="row"><span>85%</span><span id="escv">100%</span></div>
     <label for="g">gear ratio (motor : wheel)</label><input id="g" type="range" min="1" max="20" step="0.1" value="6"><div class="row"><span>1</span><span id="gv">6.0</span></div>
     <label for="w">wheel radius (m)</label><input id="w" type="range" min="0.015" max="0.08" step="0.001" value="0.035"><div class="row"><span>15 mm</span><span id="wv">35 mm</span></div>
@@ -100,7 +101,7 @@ doc = f"""<!doctype html>
       <div class="card"><div class="k">launch on the traction cap</div><div class="out" id="trac">—</div></div>
     </div>
     <canvas id="c" width="1400" height="600"></canvas>
-    <p class="note"><span class="badge sim">simulated</span> Model: rolling resistance, drag, drivetrain efficiency, current limit, traction cap, and the rotor's inertia added to the mass through gear squared over wheel radius squared. The traction card is the share of the 0-10 m/s time the drive is asking for more force than the tyre can give, so it is the part of the launch the motor is not in charge of. The wheels' own inertia is left out, so this slider is the rotor alone. Not validated against a real vehicle.</p>
+    <p class="note"><span class="badge sim">simulated</span> Model: rolling resistance, drag, drivetrain efficiency, a constant device drop in series with the winding, current limit, traction cap, and the rotor's inertia added to the mass through gear squared over wheel radius squared. The traction card is the share of the 0-10 m/s time the drive is asking for more force than the tyre can give, so it is the part of the launch the motor is not in charge of. The wheels' own inertia is left out, so this slider is the rotor alone. Not validated against a real vehicle.</p>
   </div>
 </div>
 
@@ -113,7 +114,7 @@ doc = f"""<!doctype html>
     <label for="tgear">gear ratio for the search (motor : wheel)</label>
     <input id="tgear" type="range" min="1" max="20" step="0.1" value="6">
     <div class="row"><span>1</span><span id="tgearv">6.0</span></div>
-    <p class="note">Battery, pack resistance, wheel radius, mass, rotor inertia, current limit and grade come from the sliders above, so this answers the question for the car you set there.</p>
+    <p class="note">Battery, pack resistance, device drop, wheel radius, mass, rotor inertia, current limit and grade come from the sliders above, so this answers the question for the car you set there.</p>
   </div>
   <div>
     <div class="row" style="margin-bottom:8px"><span>fitted motors that reach it</span><span id="nreach">—</span></div>
@@ -148,7 +149,10 @@ function simulate(motor, p) {{
   const trace = [];
   while (t < tEnd) {{
     const wm = v / p.wheel * p.gear;
-    const iAvail = (vbus - motor.Ke * wm) / (motor.R + p.rpack);
+    // a bridge's own drop is a constant in series with the winding: it comes off the voltage
+    // before the resistance does, so it costs the same at every current (drivelab/vehicle.py,
+    // esc_drop_v)
+    const iAvail = (vbus - (p.drop || 0) - motor.Ke * wm) / (motor.R + p.rpack);
     const i = Math.max(0, Math.min(p.current, iAvail));
     const mEff = p.mass + p.gear * p.gear * p.ri / (p.wheel * p.wheel);
     const torque = motor.Ke * i;
@@ -166,7 +170,8 @@ function simulate(motor, p) {{
     if (Math.round(t * 100) % 5 === 0) trace.push([t, v * 3.6]);
   }}
   const wm = v / p.wheel * p.gear;
-  const iTop = Math.max(0, Math.min(p.current, (vbus - motor.Ke * wm) / (motor.R + p.rpack)));
+  const iTop = Math.max(0, Math.min(p.current,
+    (vbus - (p.drop || 0) - motor.Ke * wm) / (motor.R + p.rpack)));
   return {{ top: v * 3.6, t10, iTop, trace, traction, tTraction, vRelease }};
 }}
 
@@ -244,7 +249,7 @@ function updatePicker() {{
   const target = +el('tspeed').value, gear = +el('tgear').value;
   el('tspeedv').textContent = target;
   el('tgearv').textContent = gear.toFixed(1);
-  const p = {{ v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value, ri: +el('ri').value * 1e-7, esc: +el('esc').value / 100 }};
+  const p = {{ v: +el('v').value, gear: gear, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, drop: +el('drop').value, grade: +el('gr').value, ri: +el('ri').value * 1e-7, esc: +el('esc').value / 100 }};
   const hits = [];
   MOTORS.forEach((m) => {{
     const r = simulate(m, p);
@@ -263,11 +268,12 @@ function updatePicker() {{
 
 function update() {{
   const m = MOTORS[+sel.value];
-  const p = {{ v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, grade: +el('gr').value, ri: +el('ri').value * 1e-7, esc: +el('esc').value / 100 }};
+  const p = {{ v: +el('v').value, gear: +el('g').value, wheel: +el('w').value, mass: +el('m').value, current: +el('i').value, rpack: +el('rp').value / 1000, drop: +el('drop').value, grade: +el('gr').value, ri: +el('ri').value * 1e-7, esc: +el('esc').value / 100 }};
   el('vv').textContent = p.v.toFixed(1); el('gv').textContent = p.gear.toFixed(1);
   el('wv').textContent = Math.round(p.wheel*1000) + ' mm'; el('mv').textContent = p.mass.toFixed(1);
   el('iv').textContent = p.current;
   el('rpv').textContent = Math.round(p.rpack * 1000);
+  el('dropv').textContent = p.drop.toFixed(1);
   el('escv').textContent = Math.round(p.esc * 100) + '%';
   el('grv').textContent = p.grade + '%';
   el('riv').textContent = Math.round(p.ri * 1e7);

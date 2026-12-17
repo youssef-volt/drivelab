@@ -1126,6 +1126,27 @@ def test_the_page_carries_the_rotor_inertia_term_it_documents():
     assert "4e-6" in parity and "8e-6" in parity, "no parity case has a rotor in it"
 
 
+def test_the_page_carries_the_device_drop_the_esc_section_prices():
+    """The page has the third loss as a slider, and the two places that compute it have to agree.
+
+    The esc-loss section prices a constant device drop at 6.1% of the top speed, which is the
+    largest of the drive's three losses, and the page ran a bridge with no drop at all until this
+    existed. Both numbers are quoted in the README, so both are held here.
+    """
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
+    assert "(p.drop || 0)" in page, "the page lost the device drop from its voltage equation"
+    assert 'id="drop"' in page, "the device-drop slider is gone"
+    assert "device drop" in page
+    parity = open(os.path.join(root, "tools", "parity_check.py"), encoding="utf-8").read()
+    assert "0.7), " not in parity and "1.4), " not in parity  # the cases carry it, the prose does not
+    assert "1.0, 0.7)" in parity and "1.0, 1.4)" in parity, "no parity case has a drop in it"
+    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+    assert "35.53 km/h against 35.54" in readme, "the page's drop row is not quoted beside esc-loss"
+    assert "33.22 against 33.24" in readme, "the 1.4 V drop row is not quoted beside esc-loss"
+
+
 def test_the_page_reports_the_share_of_the_launch_the_tyre_is_in_charge_of():
     """The card has to be in the page, and the README has to quote the number it shows."""
     import os
@@ -1165,7 +1186,7 @@ def test_the_readme_quotes_the_parity_numbers_the_script_prints():
     text = open(os.path.join(root, "README.md")).read()
     for pct in m.groups():
         assert pct + "%" in text, pct
-    assert "on fourteen cars" in text
+    assert "on eighteen cars" in text
 
 
 def test_every_image_here_has_a_command_that_writes_it():
