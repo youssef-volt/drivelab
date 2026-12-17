@@ -216,7 +216,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              foldback_soft_k=5.0, pack_resistance_ohm=0.0, v0_v=0.0,
              rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2,
              esc_efficiency=1.0, esc_resistance_ohm=0.0,
-             esc_switch_hz=0.0, esc_switch_s=0.0):
+             esc_switch_hz=0.0, esc_switch_s=0.0, esc_drop_v=0.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -262,6 +262,15 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     makes it exactly a bus scale of ``1 - ESC_LEGS * f * t`` and nothing else. So a switching term
     is not a new kind of loss in this model, it is the constant efficiency with a reason attached.
     Both default to zero, which is the ideal switch.
+
+    ``esc_drop_v`` is the third loss a bridge has and the one the other two cannot express: the
+    forward drop of whichever device is carrying the current, a constant voltage rather than a
+    fraction of the bus or a resistance. One device is in the path at any instant, so the power is
+    ``esc_drop_v * I`` - proportional to the current but not to the bus voltage, so unlike the
+    switching term it is not a bus scale, and unlike the resistance it does not shrink as the
+    current falls. That is what makes it the term that matters at light current: at the top of a
+    speed range the drive carries a few amps, where I^2 R has gone quiet and a fixed drop has not.
+    Zero is the ideal switch, and every other number in this repository.
 
     ``v0_v`` is the fixed voltage offset the fit also returns: the bench model is
     ``V_batt * duty = R I + Ke w + V0``, and V0 absorbs the ESC's drop and the measurement's own
@@ -326,7 +335,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         # in the same denominator as the pack's: a constant efficiency is a tax on the bus and lands
         # where the bus limits the car, while a series resistance lands where the current is high
         r_total = R + pack_resistance_ohm + esc_resistance_ohm
-        i_avail = (v_bus - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
+        i_avail = ((v_bus - v0_v - Ke * w_motor - esc_drop_v) / r_total
+                   if r_total > 0 else 0.0)
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
             if foldback_integral_a_per_k_s > 0.0:
@@ -700,13 +710,18 @@ def esc_loss(motor, efficiencies=ESC_EFFICIENCIES, **car):
 ESC_RESISTANCES = (0.002, 0.004, 0.008)
 
 
-def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), **car):
+def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), drops=(),
+               **car):
     """The two ways to charge for the drive, on the same car, against a lossless run.
 
     A constant efficiency scales the bus, so it costs the same fraction everywhere and lands where
     the bus is the limit - at the top of the speed range. A series resistance costs I^2 R, so it is
     worst where the current is, which is the launch. The two models are not interchangeable and the
     difference is measurable: this runs both.
+
+    ``drops`` adds rows for the constant device drop, in volts: one device carries the current at
+    any instant, so its forward drop is a constant voltage in series, which is the one loss of the
+    three that bites hardest at light current.
 
     ``switching`` adds rows for the third model, as ``(frequency_hz, edge_time_s)`` pairs. That one
     is proportional to both bus voltage and current, so it lands as a bus scale - the same shape as
@@ -721,6 +736,10 @@ def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switchi
     for res in resistances:
         r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=res, **car)
         rows.append({"kind": "resistance", "value": res, "top_kmh": r["simulated_top_speed_kmh"],
+                     "t10_s": r["simulated_0_to_target_s"]})
+    for v_d in drops:
+        r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0, esc_drop_v=v_d, **car)
+        rows.append({"kind": "drop", "value": v_d, "top_kmh": r["simulated_top_speed_kmh"],
                      "t10_s": r["simulated_0_to_target_s"]})
     for hz, t_sw in switching:
         r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0,
@@ -747,6 +766,8 @@ def esc_models_markdown(rep):
             label = "%.0f%% efficiency" % (100.0 * r["value"])
         elif r["kind"] == "resistance":
             label = "%.0f mOhm series" % (1e3 * r["value"])
+        elif r["kind"] == "drop":
+            label = "%.1f V device drop" % r["value"]
         else:
             label = "%.0f kHz @ %.0f ns (%.2f%%)" % (
                 r["switch_hz"] / 1e3, r["switch_s"] * 1e9, 100.0 * r["value"])

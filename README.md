@@ -558,8 +558,54 @@ and a slow gate drive would double it; and the frequency is the drive's own, not
 makes. Dead time and the diode's forward drop are still missing, and at 3.6 A the drop of a real
 device is not obviously small against the 0.11 W of conduction there.
 
-### What unit-to-unit variation does
 
+### The third loss, which is a constant
+
+Conduction and switching are both proportional to something: I^2 R to the current squared, the
+switching term to the bus voltage times the current. A bridge's third loss is proportional to the
+current alone, because one device carries the whole current at every instant and it costs a fixed
+voltage to push it through: `--esc-drop` puts that voltage in series and prices it on the same car.
+
+```bash
+python3 -m drivelab esc-loss --esc-rdson 0.008 --switch-hz 20000 --switch-s 60e-9 --esc-drop 0.7 1.4
+```
+
+```
+| drive model | top speed | against lossless | 0-10 m/s | against lossless |
+| --- | --- | --- | --- | --- |
+| 100% efficiency | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 98% efficiency | 37.10 km/h | -1.9% | 1.410 s | +5.1% |
+| 95% efficiency | 36.01 km/h | -4.8% | 2.201 s | +64.0% |
+| 90% efficiency | 34.19 km/h | -9.6% | never reaches it | - |
+| 85% efficiency | 32.36 km/h | -14.5% | never reaches it | - |
+| 8 mOhm series | 37.73 km/h | -0.2% | 1.358 s | +1.2% |
+| 0.7 V device drop | 35.54 km/h | -6.1% | never reaches it | - |
+| 1.4 V device drop | 33.24 km/h | -12.1% | never reaches it | - |
+| 20 kHz @ 60 ns (99.64%) | 37.70 km/h | -0.3% | 1.351 s | +0.7% |
+```
+
+A 0.7 V drop costs 6.1% of the top speed and the car does not reach 10 m/s at all, against 0.2% for
+the 8 mOhm series resistance and 0.3% for the switching term. The reason is in the numbers already in
+the table: at the top of the speed range this car's drive carries 3.6 A, where I^2 R is 0.11 W, the
+switching term is 0.15 W and a constant 0.7 V is 2.5 W. A loss that does not shrink as the current falls
+is the one that decides a top speed, because the top of a speed range is exactly where the current has
+fallen.
+
+Which device the drive uses therefore decides which of these three terms matters, and the table is
+the only place that is visible. A MOSFET bridge's drop is I*R, so it is the series row and it is
+cheap at 8 mOhm. An IGBT or a diode bridge's drop is a constant of about 1 V to 2 V, and the same car
+loses 6% to 12% of its top speed to it. The 95% efficiency row, which the last two sections have been
+calling harsher than the physics, is in fact about the right number for a diode-drop bridge and an
+order of magnitude too harsh for a MOSFET one - so "the ESC is 95% efficient" is not a wrong number,
+it is a number about a different drive.
+
+What the drop rows cannot say: 0.7 V and 1.4 V are assumed, not read from a datasheet, and a real
+device's drop moves with current and temperature (a diode's logarithmically, an IGBT's by a few
+hundred millivolts over its rated range), so a constant is a straight line through a curve. The drop
+is also charged on every amp the motor draws, while a real bridge charges it on the conducting device
+only and spends part of the period with the current in the body diode instead, where the drop is
+larger; and nothing here models dead-time conduction separately, so the diode's own share is
+somewhere inside this constant rather than beside it.
 Everything above is one motor. A fitted R and Ke describe the unit on the bench, and the car's
 numbers are functions of exactly those two, so the question a buyer asks - will the one I get do
 this - is a distribution, not a point. `spread` draws units inside an assumed tolerance and simulates
@@ -1044,7 +1090,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 93 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 95 of them
 python3 tests/test_drivelab.py
 ```
 

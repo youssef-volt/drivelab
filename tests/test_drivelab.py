@@ -1429,6 +1429,40 @@ def test_the_switching_and_conduction_terms_cross_over_with_current():
     assert cond_launch > sw_launch, (car["current_limit_a"], sw_launch, cond_launch)
 
 
+def test_a_constant_drop_is_the_loss_that_bites_at_light_current():
+    # the section's claim: a fixed voltage in series is proportional to current alone, so at the top
+    # of the range - where the current has fallen - it is the term that decides the speed
+    import json as _json
+    from drivelab import vehicle
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rows = _json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"]
+    motor = {"Ke": rows[0]["Ke"], "R_ohm": rows[0]["R_mohm"] / 1000.0}
+    car = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+               current_limit_a=30.0, target_speed_mps=10.0, t_end=30.0)
+    ref = vehicle.simulate(motor, **car)
+    drop = vehicle.simulate(motor, esc_drop_v=0.7, **car)
+    res = vehicle.simulate(motor, esc_resistance_ohm=0.008, **car)
+    i_top = ref["current_at_top_speed_a"]
+    assert 0.7 * i_top > 10.0 * 0.008 * i_top ** 2, (i_top, 0.7 * i_top, 0.008 * i_top ** 2)
+    lost_drop = ref["simulated_top_speed_kmh"] - drop["simulated_top_speed_kmh"]
+    lost_res = ref["simulated_top_speed_kmh"] - res["simulated_top_speed_kmh"]
+    assert lost_drop > 10.0 * lost_res, (lost_drop, lost_res)
+    assert drop["simulated_0_to_target_s"] is None, "0.7 V costs this car its target speed"
+    assert vehicle.simulate(motor, esc_drop_v=0.0, **car)["simulated_top_speed_kmh"] ==         ref["simulated_top_speed_kmh"]
+
+
+def test_the_readme_drop_table_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "esc-loss", "--esc-rdson", "0.008",
+                          "--switch-hz", "20000", "--switch-s", "60e-9",
+                          "--esc-drop", "0.7", "1.4"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the drop table in the README is not what the command prints"
+
+
 def test_the_readme_switch_table_is_the_commands_own_output():
     import subprocess
     import sys as _sys

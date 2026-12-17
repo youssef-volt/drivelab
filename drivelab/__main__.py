@@ -94,10 +94,11 @@ def cmd_esc_loss(args):
     car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
            "mass_kg": args.mass, "current_limit_a": args.current,
            "target_speed_mps": args.target, "t_end": 30.0}
-    if args.esc_rdson or args.switch_hz:
+    if args.esc_rdson or args.switch_hz or args.esc_drop:
         rep = vehicle.esc_models(motor, efficiencies=tuple(args.efficiencies),
                                  resistances=tuple(args.esc_rdson or ()),
                                  switching=[(hz, args.switch_s) for hz in (args.switch_hz or ())],
+                                 drops=tuple(args.esc_drop or ()),
                                  **car)
         if args.json:
             print(json.dumps(rep, indent=1))
@@ -558,6 +559,9 @@ def main():
     el.add_argument("--esc-rdson", type=float, nargs="+", default=None,
                     help="price the drive as a series resistance instead, ohm: the conduction loss "
                          "where it physically sits, against the constant-efficiency model")
+    el.add_argument("--esc-drop", type=float, nargs="+", default=None,
+                    help="price the drive's forward drop, volts: a constant voltage in series, which "
+                         "is the one drive loss that does not shrink as the current falls")
     el.add_argument("--switch-hz", type=float, nargs="+", default=None,
                     help="price the bridge's switching loss at these PWM frequencies, Hz, with "
                          "--switch-s: the term that is proportional to bus voltage and current, so "
