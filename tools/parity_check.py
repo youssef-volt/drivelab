@@ -24,21 +24,24 @@ PAGE = os.path.join(ROOT, "demo", "index.html")
 #: (motor index in the page's list, battery V, gear ratio, wheel m, mass kg, current A, pack ohm,
 #: road grade percent, rotor inertia kg m2)
 CASES = [
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0),
-    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0, 0.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020, 0.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040, 0.0, 0.0),
-    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0),
-    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010, 0.0, 0.0),
-    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0, 0.0, 0.0),
-    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0, 0.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 20.0, 0.0),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 40.0, 0.0),
-    (4, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 25.0, 0.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0, 1.0),
+    (0, 7.4, 8.0, 0.035, 1.2, 25.0, 0.0, 0.0, 0.0, 1.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.020, 0.0, 0.0, 1.0),
+    (0, 11.1, 6.0, 0.035, 6.0, 30.0, 0.040, 0.0, 0.0, 1.0),
+    (3, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0, 1.0),
+    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.010, 0.0, 0.0, 1.0),
+    (12, 7.4, 10.0, 0.030, 0.8, 20.0, 0.0, 0.0, 0.0, 1.0),
+    (24, 11.1, 6.0, 0.035, 1.5, 35.0, 0.0, 0.0, 0.0, 1.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 20.0, 0.0, 1.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 40.0, 0.0, 1.0),
+    (4, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 25.0, 0.0, 1.0),
     # the rotor's inertia is in both models now, and it has to agree where it binds
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 4e-6),
-    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 8e-6),
-    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.0, 0.0, 6e-6),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 4e-6, 1.0),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 8e-6, 1.0),
+    (8, 14.8, 4.0, 0.045, 2.0, 40.0, 0.0, 0.0, 6e-6, 1.0),
+    # the drive's own efficiency, which the page carries as a slider: a bus scale in both models
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0, 0.95),
+    (0, 11.1, 6.0, 0.035, 1.2, 30.0, 0.0, 0.0, 0.0, 0.90),
 ]
 
 
@@ -58,10 +61,11 @@ def run_page(motors, sim, cases):
         sim,
         "const CASES = " + json.dumps([
             {"k": k, "v": v, "gear": g, "wheel": w, "mass": m, "current": i, "rpack": r,
-             "grade": gr, "ri": ri}
-            for (k, v, g, w, m, i, r, gr, ri) in cases]) + ";",
+             "grade": gr, "ri": ri, "esc": esc}
+            for (k, v, g, w, m, i, r, gr, ri, esc) in cases]) + ";",
         "const out = CASES.map(c => { const p = {v: c.v, gear: c.gear, wheel: c.wheel,"
-        " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade, ri: c.ri};",
+        " mass: c.mass, current: c.current, rpack: c.rpack, grade: c.grade, ri: c.ri,"
+        " esc: c.esc};",
         "  const r = simulate(MOTORS[c.k], p);",
         "  return {k: c.k, top: r.top, t10: r.t10, iTop: r.iTop,"
         " tTraction: r.tTraction, vRelease: r.vRelease}; });",
@@ -80,12 +84,13 @@ def main():
     motors, sim = page_source()
     page = run_page(motors, sim, CASES)
     rows = []
-    for (k, v, g, w, m, i, r, gr, ri), got in zip(CASES, page):
+    for (k, v, g, w, m, i, r, gr, ri, esc), got in zip(CASES, page):
         motor = json.loads(motors)[k]
         py = vehicle.simulate({"Ke": motor["Ke"], "R_ohm": motor["R"]},
                               battery_v=v, gear_ratio=g, wheel_radius_m=w, mass_kg=m,
                               current_limit_a=i, pack_resistance_ohm=r, grade_pct=gr,
-                              target_speed_mps=10.0, rotor_inertia_kgm2=ri)
+                              target_speed_mps=10.0, rotor_inertia_kgm2=ri,
+                              esc_efficiency=esc)
         top_py = py["simulated_top_speed_kmh"]
         t10_py = py["simulated_0_to_target_s"]
         rows.append({
