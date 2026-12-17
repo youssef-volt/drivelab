@@ -199,7 +199,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              foldback_tau_s=0.0, foldback_release_k=0.0, foldback_integral_a_per_k_s=0.0,
              foldback_soft_k=5.0, pack_resistance_ohm=0.0, v0_v=0.0,
              rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2,
-             esc_efficiency=1.0):
+             esc_efficiency=1.0, esc_resistance_ohm=0.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -224,6 +224,10 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     ``t_max_c`` for a while, the way a real drive's current limit ramps. ``foldback_release_k`` keeps
     it folded back until the winding has cooled that many kelvin below the limit, instead of releasing
     the moment it dips under it. Both default to zero, which is the instantaneous clamp.
+
+    ``esc_resistance_ohm`` is the other way to charge for the drive: its conduction loss as a series
+    resistance, which is where the loss physically sits. It defaults to zero, so every number in this
+    README is still the lossless drive or the constant-efficiency one it says it is.
 
     ``esc_efficiency`` is the drive's own electrical efficiency, pack to motor terminals: the
     controller's conduction and switching losses together, as one number. Since the same current
@@ -291,7 +295,10 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     while t < t_end:
         w_motor = v / wheel_radius_m * gear_ratio
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
-        r_total = R + pack_resistance_ohm
+        # the drive's own conduction loss is a resistance in series with the winding, so it belongs
+        # in the same denominator as the pack's: a constant efficiency is a tax on the bus and lands
+        # where the bus limits the car, while a series resistance lands where the current is high
+        r_total = R + pack_resistance_ohm + esc_resistance_ohm
         i_avail = (v_bus - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
@@ -659,6 +666,52 @@ def esc_loss(motor, efficiencies=ESC_EFFICIENCIES, **car):
     return {"reference_top_kmh": ref["simulated_top_speed_kmh"],
             "reference_t10_s": ref["simulated_0_to_target_s"],
             "target_speed_mps": car.get("target_speed_mps", 10.0), "rows": rows}
+
+
+#: conduction resistances to price the drive at, ohm. 4 mOhm is two 2 mOhm devices in the path, which
+#: is a plausible 30 A bridge; assumed, like everything else here.
+ESC_RESISTANCES = (0.002, 0.004, 0.008)
+
+
+def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, **car):
+    """The two ways to charge for the drive, on the same car, against a lossless run.
+
+    A constant efficiency scales the bus, so it costs the same fraction everywhere and lands where
+    the bus is the limit - at the top of the speed range. A series resistance costs I^2 R, so it is
+    worst where the current is, which is the launch. The two models are not interchangeable and the
+    difference is measurable: this runs both.
+    """
+    ref = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0, **car)
+    rows = []
+    for eff in efficiencies:
+        r = simulate(motor, esc_efficiency=eff, esc_resistance_ohm=0.0, **car)
+        rows.append({"kind": "efficiency", "value": eff, "top_kmh": r["simulated_top_speed_kmh"],
+                     "t10_s": r["simulated_0_to_target_s"]})
+    for res in resistances:
+        r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=res, **car)
+        rows.append({"kind": "resistance", "value": res, "top_kmh": r["simulated_top_speed_kmh"],
+                     "t10_s": r["simulated_0_to_target_s"]})
+    for row in rows:
+        row["top_delta_pct"] = (100.0 * (row["top_kmh"] - ref["simulated_top_speed_kmh"])
+                                / ref["simulated_top_speed_kmh"])
+        row["t10_delta_pct"] = (100.0 * (row["t10_s"] - ref["simulated_0_to_target_s"])
+                                / ref["simulated_0_to_target_s"]
+                                if (row["t10_s"] and ref["simulated_0_to_target_s"]) else None)
+    return {"reference_top_kmh": ref["simulated_top_speed_kmh"],
+            "reference_t10_s": ref["simulated_0_to_target_s"], "rows": rows}
+
+
+def esc_models_markdown(rep):
+    lines = ["| drive model | top speed | against lossless | 0-10 m/s | against lossless |",
+             "| --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        label = ("%.0f%% efficiency" % (100.0 * r["value"]) if r["kind"] == "efficiency"
+                 else "%.0f mOhm series" % (1e3 * r["value"]))
+        lines.append("| %s | %.2f km/h | %+.1f%% | %s | %s |" % (
+            label, r["top_kmh"], r["top_delta_pct"],
+            "never reaches it" if r["t10_s"] is None else "%.3f s" % r["t10_s"],
+            "-" if r["t10_delta_pct"] is None else "%+.1f%%" % r["t10_delta_pct"]))
+    return "\n".join(lines)
 
 
 def esc_loss_markdown(rep):

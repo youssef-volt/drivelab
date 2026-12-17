@@ -94,6 +94,14 @@ def cmd_esc_loss(args):
     car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
            "mass_kg": args.mass, "current_limit_a": args.current,
            "target_speed_mps": args.target, "t_end": 30.0}
+    if args.esc_rdson:
+        rep = vehicle.esc_models(motor, efficiencies=tuple(args.efficiencies),
+                                 resistances=tuple(args.esc_rdson), **car)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(vehicle.esc_models_markdown(rep))
+        return rep
     rep = vehicle.esc_loss(motor, efficiencies=tuple(args.efficiencies), **car)
     if args.json:
         print(json.dumps(rep, indent=1))
@@ -545,6 +553,9 @@ def main():
     el.add_argument("--target", type=float, default=10.0)
     el.add_argument("--efficiencies", type=float, nargs="+",
                     default=list(vehicle.ESC_EFFICIENCIES))
+    el.add_argument("--esc-rdson", type=float, nargs="+", default=None,
+                    help="price the drive as a series resistance instead, ohm: the conduction loss "
+                         "where it physically sits, against the constant-efficiency model")
     el.add_argument("--json", action="store_true")
     el.set_defaults(func=cmd_esc_loss)
 

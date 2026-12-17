@@ -482,6 +482,40 @@ This is one number standing in for a frequency- and current-dependent loss, and 
 quantity as `drivetrain_eff`, which is mechanical: motor shaft to road. Both default to their lossless
 values, so every other number in this README is unchanged.
 
+That paragraph used to be a caveat. It is now a measurement, because the two ways to charge for the
+drive are not the same tax and `esc-loss --esc-rdson` runs both on the same car:
+
+```bash
+python3 -m drivelab esc-loss --esc-rdson 0.002 0.004 0.008
+```
+
+```
+| drive model | top speed | against lossless | 0-10 m/s | against lossless |
+| --- | --- | --- | --- | --- |
+| 100% efficiency | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 98% efficiency | 37.10 km/h | -1.9% | 1.410 s | +5.1% |
+| 95% efficiency | 36.01 km/h | -4.8% | 2.201 s | +64.0% |
+| 90% efficiency | 34.19 km/h | -9.6% | never reaches it | - |
+| 85% efficiency | 32.36 km/h | -14.5% | never reaches it | - |
+| 2 mOhm series | 37.81 km/h | -0.1% | 1.346 s | +0.3% |
+| 4 mOhm series | 37.78 km/h | -0.1% | 1.350 s | +0.6% |
+| 8 mOhm series | 37.73 km/h | -0.2% | 1.358 s | +1.2% |
+```
+
+The constant-efficiency model is an order of magnitude harsher than the physics at this car's
+currents. A 95% efficiency costs 4.8% of top speed and 64% of the 0-10 m/s time; an 8 mOhm bridge -
+two 4 mOhm devices in the path, which is a plausible 30 A part - costs 0.2% and 1.2%. The efficiency
+number is not wrong as a description of a whole drive at its worst operating point, but using it as a
+single multiplier puts the loss where it does not belong: a series resistance costs I^2 R, so it bites
+at the launch where the current is, and the efficiency multiplier bites at the top of the speed range
+where the bus is the limit. On a car whose target is close to its top speed the second is the larger
+error, and the table says by how much.
+
+What the table cannot say is which model is right for a particular ESC. Neither has a switching term: the resistance charges conduction only, and a real bridge also loses switching energy every edge, at a
+rate that rises with frequency and with bus voltage. At 20 kHz that term is not obviously smaller than
+the conduction one, and nothing here measures it, so the honest reading is a bracket - the drive costs
+somewhere between the series rows and the efficiency rows, and the truth needs a datasheet or a bench.
+
 ### What unit-to-unit variation does
 
 Everything above is one motor. A fitted R and Ke describe the unit on the bench, and the car's
@@ -968,7 +1002,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 88 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 90 of them
 python3 tests/test_drivelab.py
 ```
 

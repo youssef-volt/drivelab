@@ -1362,6 +1362,34 @@ def test_the_readme_gear_block_is_the_commands_own_output():
     assert out in readme, "the gear block in the README is not what the command prints"
 
 
+def test_the_readme_esc_model_table_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "esc-loss", "--esc-rdson",
+                          "0.002", "0.004", "0.008"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the esc-model table in the README is not what the command prints"
+
+
+def test_a_series_resistance_costs_less_than_the_efficiency_it_stands_for():
+    # the claim the section makes: at this car's currents a constant efficiency is far harsher than
+    # the conduction loss the drive actually has
+    import json as _json
+    from drivelab import vehicle
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rows = _json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"]
+    motor = {"Ke": rows[0]["Ke"], "R_ohm": rows[0]["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    car = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+               current_limit_a=30.0, target_speed_mps=10.0, t_end=30.0)
+    rep = vehicle.esc_models(motor, **car)
+    eff95 = [r for r in rep["rows"] if r["kind"] == "efficiency" and abs(r["value"] - 0.95) < 1e-9][0]
+    res8 = [r for r in rep["rows"] if r["kind"] == "resistance" and abs(r["value"] - 0.008) < 1e-9][0]
+    assert eff95["top_delta_pct"] < res8["top_delta_pct"] - 1.0, (eff95, res8)
+    assert eff95["t10_delta_pct"] > res8["t10_delta_pct"] + 10.0, (eff95, res8)
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
