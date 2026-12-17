@@ -65,6 +65,23 @@ def cmd_hold_sag(args):
     return rep
 
 
+def cmd_esc_loss(args):
+    """What the drive's own losses cost, and where in the run they cost it."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0, "vmax": args.battery / 3 ** 0.5}
+    car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
+           "mass_kg": args.mass, "current_limit_a": args.current,
+           "target_speed_mps": args.target, "t_end": 30.0}
+    rep = vehicle.esc_loss(motor, efficiencies=tuple(args.efficiencies), **car)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.esc_loss_markdown(rep))
+    return rep
+
+
 def cmd_v0(args):
     """What the fitted voltage offset would do if the simulation used it."""
     with open(args.fit) as fh:
@@ -438,6 +455,20 @@ def main():
     hs.add_argument("--grade", type=float, default=30.0)
     hs.add_argument("--json", action="store_true")
     hs.set_defaults(func=cmd_hold_sag)
+
+    el = sub.add_parser("esc-loss", help="what the drive's own losses cost the car")
+    el.add_argument("--fit", default="results/fit_results.json")
+    el.add_argument("--rank", type=int, default=0)
+    el.add_argument("--battery", type=float, default=11.1)
+    el.add_argument("--gear", type=float, default=6.0)
+    el.add_argument("--wheel", type=float, default=0.035)
+    el.add_argument("--mass", type=float, default=1.2)
+    el.add_argument("--current", type=float, default=30.0)
+    el.add_argument("--target", type=float, default=10.0)
+    el.add_argument("--efficiencies", type=float, nargs="+",
+                    default=list(vehicle.ESC_EFFICIENCIES))
+    el.add_argument("--json", action="store_true")
+    el.set_defaults(func=cmd_esc_loss)
 
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")

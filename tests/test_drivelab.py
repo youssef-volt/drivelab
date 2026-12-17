@@ -63,6 +63,24 @@ def test_the_committed_vehicle_artifact_is_the_one_its_command_writes():
     assert len(fresh["trace"]) == len(committed["trace"])
 
 
+def test_esc_efficiency_is_exactly_a_scaled_bus_and_nothing_else():
+    """The drive's losses are one number, and the model says what that number means: the bus, scaled."""
+    motor = {"Ke": 0.006, "R_ohm": 0.08}
+    car = dict(sensitivity.DEMO)
+    lossy = vehicle.simulate(motor, esc_efficiency=0.90, **car)
+    scaled_car = dict(car, battery_v=car["battery_v"] * 0.90)
+    scaled = vehicle.simulate(motor, **scaled_car)
+    lossless = vehicle.simulate(motor, **car)
+    assert abs(lossy["simulated_top_speed_kmh"] - scaled["simulated_top_speed_kmh"]) < 1e-9
+    assert lossy["simulated_top_speed_kmh"] < lossless["simulated_top_speed_kmh"]
+    # and the tax lands on the top of the range: the launch is the tyre's limit, not the bus's
+    rep = vehicle.esc_loss(motor, **car)
+    rows = {r["efficiency"]: r for r in rep["rows"]}
+    assert rows[1.0]["top_delta_pct"] == 0.0
+    assert rows[0.95]["top_delta_pct"] < -3.0
+    assert rows[0.85]["t10_s"] is None, "a car whose top speed is under the target has no 0-10 time"
+
+
 def test_pack_resistance_sags_the_bus_and_obeys_the_voltage_equation():
     """A pack that sags has to cost speed, and by the amount the voltage equation says."""
     import json
@@ -1221,6 +1239,16 @@ def test_the_readme_states_the_number_of_tests_it_actually_has():
     count = len(re.findall(r"^def test_", source, flags=re.MULTILINE))
     text = open(os.path.join(root, "README.md")).read()
     assert "every test_* function in the file runs, %d of them" % count in text, count
+
+def test_the_readme_esc_table_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "esc-loss", "--fit",
+                          "results/fit_results.json"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
 
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())

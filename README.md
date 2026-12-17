@@ -383,6 +383,47 @@ resistance: 3.21 V of the 6.41 V rail on a perfect pack, and past the rail at ab
 ten times a realistic pack, which is why the thermal limit is the one that binds - but it is a
 different limit, and a heavier car or a lower battery moves the crossover down rather than away.
 
+### What the drive's own losses cost
+
+Every number in this section runs the motor straight off the pack, which is a controller that loses
+nothing. A real ESC conducts the motor current through its bridge and switches the bus voltage, and
+the two together are what a datasheet calls its efficiency. With the same current in as out, a
+constant efficiency is exactly a bus voltage scaled by it, so it is a tax on the bus - and the bus is
+what limits a car at the top of its speed range, not at the start, where the tyre is. `esc-loss` runs
+the demo car at several efficiencies against the lossless case:
+
+```bash
+python3 -m drivelab esc-loss --fit results/fit_results.json
+```
+
+```
+| drive efficiency | top speed | against lossless | 0-10 m/s | against lossless |
+| --- | --- | --- | --- | --- |
+| 100% | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 98% | 37.10 km/h | -1.9% | 1.410 s | +5.1% |
+| 95% | 36.01 km/h | -4.8% | 2.201 s | +64.0% |
+| 90% | 34.19 km/h | -9.6% | never reaches it | - |
+| 85% | 32.36 km/h | -14.5% | never reaches it | - |
+
+The lossless run reaches 37.83 km/h and 1.34 s to 10 m/s. At 95% the top speed loses 4.8%
+and the launch costs 64.0% more time - the two are not the same number because they are not
+the same limit. The start of a launch is the tyre's, so the bus has nothing to do with it;
+the end of one is the bus's, because the target sits at 95% of this car's top speed. At 85%
+the car cannot reach the target at all: the top speed is 32.36 km/h, 1.01 m/s short.
+```
+
+The two columns move differently for a reason that is worth having in numbers. At 95% the top speed
+loses 4.8%, which is roughly the efficiency itself, because the top speed is where the bus is the only
+limit left. The 0-10 m/s time costs 64%, and that is not a typo: the target is 95% of this car's
+lossless top speed, so the last stretch of the launch is entirely voltage-limited and a 5% bus cut
+pushes the top speed to within 1.8 km/h of the target. At 90% the car never reaches 10 m/s at all.
+A number like "the ESC is 95% efficient" reads as a small correction and is a large one for any car
+whose target is close to its top speed.
+
+This is one number standing in for a frequency- and current-dependent loss, and it is not the same
+quantity as `drivetrain_eff`, which is mechanical: motor shaft to road. Both default to their lossless
+values, so every other number in this README is unchanged.
+
 ### Which assumption the answer actually leans on
 
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
@@ -792,7 +833,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 78 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 80 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -805,7 +846,7 @@ Requires Python 3.10+, numpy and matplotlib.
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). No ESC switching losses. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--esc-efficiency`, which scales the bus and is priced in `esc-loss`: it is not a switching-loss model, since it has no frequency, current or duty dependence. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high

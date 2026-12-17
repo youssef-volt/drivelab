@@ -197,7 +197,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
              target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False,
              foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0, v0_v=0.0,
-             rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2):
+             rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2,
+             esc_efficiency=1.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
     Without ``thermal`` the winding is held cold: the resistance never changes and the
@@ -216,6 +217,14 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     ``t_max_c`` for a while, the way a real drive's current limit ramps. ``foldback_release_k`` keeps
     it folded back until the winding has cooled that many kelvin below the limit, instead of releasing
     the moment it dips under it. Both default to zero, which is the instantaneous clamp.
+
+    ``esc_efficiency`` is the drive's own electrical efficiency, pack to motor terminals: the
+    controller's conduction and switching losses together, as one number. Since the same current
+    flows through the bridge as through the winding, a constant efficiency is exactly a bus voltage
+    scaled by it, so it is applied to ``battery_v`` and nowhere else. One is the lossless controller
+    every number in this repository was computed with, and one is a model of something that does not
+    exist. It is a different quantity from ``drivetrain_eff``, which is mechanical, motor shaft to
+    road.
 
     ``v0_v`` is the fixed voltage offset the fit also returns: the bench model is
     ``V_batt * duty = R I + Ke w + V0``, and V0 absorbs the ESC's drop and the measurement's own
@@ -271,11 +280,12 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     t_target = None
     trace = []
     step = 0
+    v_bus = battery_v * esc_efficiency
     while t < t_end:
         w_motor = v / wheel_radius_m * gear_ratio
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
         r_total = R + pack_resistance_ohm
-        i_avail = (battery_v - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
+        i_avail = (v_bus - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
             if not engaged and t_wind >= th["t_max_c"]:
@@ -440,6 +450,69 @@ def v0_markdown(rep):
                         "never" if r["t10_zero_s"] is None else "%.2f s" % r["t10_zero_s"],
                         "never" if r["t10_v0_s"] is None else "%.2f s" % r["t10_v0_s"]))
     return "\n".join(lines) + "\n"
+
+
+#: drive efficiencies to compare. One is the lossless controller every other number here uses.
+ESC_EFFICIENCIES = (1.0, 0.98, 0.95, 0.90, 0.85)
+
+
+def esc_loss(motor, efficiencies=ESC_EFFICIENCIES, **car):
+    """What the controller's own losses cost, and where in the run they cost it.
+
+    The drive is not free: the bridge conducts the motor current and switches the bus voltage, and
+    the sum of those losses is what a datasheet calls its efficiency. With the same current in and
+    out, a constant efficiency is a bus voltage scaled by it, so this is a tax on the bus and it
+    arrives wherever the bus is the thing that limits the car - at the top of the speed range, not at
+    the start, where the tyre is the limit.
+
+    The rows report the top speed and the 0-10 m/s time against the lossless case. A run that cannot
+    reach the target speed has no time to report, and says so rather than printing a number.
+    """
+    ref = simulate(motor, esc_efficiency=1.0, **car)
+    rows = []
+    for eff in efficiencies:
+        r = ref if eff == 1.0 else simulate(motor, esc_efficiency=eff, **car)
+        t10 = r["simulated_0_to_target_s"]
+        rows.append({
+            "efficiency": eff,
+            "top_kmh": r["simulated_top_speed_kmh"],
+            "top_delta_pct": 100.0 * (r["simulated_top_speed_kmh"]
+                                      - ref["simulated_top_speed_kmh"])
+            / ref["simulated_top_speed_kmh"],
+            "t10_s": t10,
+            "t10_delta_pct": (100.0 * (t10 - ref["simulated_0_to_target_s"])
+                              / ref["simulated_0_to_target_s"]
+                              if (t10 and ref["simulated_0_to_target_s"]) else None),
+            "reaches_target": t10 is not None,
+        })
+    return {"reference_top_kmh": ref["simulated_top_speed_kmh"],
+            "reference_t10_s": ref["simulated_0_to_target_s"],
+            "target_speed_mps": car.get("target_speed_mps", 10.0), "rows": rows}
+
+
+def esc_loss_markdown(rep):
+    lines = ["| drive efficiency | top speed | against lossless | 0-10 m/s | against lossless |",
+             "| --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f%% | %.2f km/h | %+.1f%% | %s | %s |" % (
+            100.0 * r["efficiency"], r["top_kmh"], r["top_delta_pct"],
+            "never reaches it" if r["t10_s"] is None else "%.3f s" % r["t10_s"],
+            "-" if r["t10_delta_pct"] is None else "%+.1f%%" % r["t10_delta_pct"]))
+    mid = next((r for r in rep["rows"] if abs(r["efficiency"] - 0.95) < 1e-9), rep["rows"][1])
+    last = rep["rows"][-1]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "The lossless run reaches %.2f km/h and %.2f s to 10 m/s. At %.0f%% the top speed loses "
+        "%.1f%% and the launch costs %.1f%% more time - the two are not the same number because they "
+        "are not the same limit. The start of a launch is the tyre's, so the bus has nothing to do with it; "
+        "the end of one is the bus's, because the target sits at %.0f%% of this car's top speed. At "
+        "%.0f%% the car cannot reach the target at all: the top speed is %.2f km/h, %.2f m/s short."
+        % (rep["reference_top_kmh"], rep["reference_t10_s"] or 0.0, 100.0 * mid["efficiency"],
+           -mid["top_delta_pct"], (mid["t10_delta_pct"] or 0.0),
+           100.0 * rep["target_speed_mps"] * 3.6 / rep["reference_top_kmh"],
+           100.0 * last["efficiency"], last["top_kmh"],
+           rep["target_speed_mps"] - last["top_kmh"] / 3.6), width=92))
+    return "\n".join(lines)
 
 
 def launch(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, current_limit_a,
