@@ -1451,6 +1451,26 @@ def test_a_constant_drop_is_the_loss_that_bites_at_light_current():
     assert vehicle.simulate(motor, esc_drop_v=0.0, **car)["simulated_top_speed_kmh"] ==         ref["simulated_top_speed_kmh"]
 
 
+def test_the_dead_interval_is_a_fortieth_of_the_device_drop():
+    # the section's claim: dead-time conduction is real, small, and separable from the constant drop
+    from drivelab import vehicle
+    assert abs(vehicle.dead_time_drop_v(0.7, 1e-6, 20000.0) - 0.028) < 1e-9
+    assert vehicle.dead_time_drop_v(0.7, 2e-6, 20000.0) == 2 * vehicle.dead_time_drop_v(0.7, 1e-6, 20000.0)
+    assert vehicle.dead_time_drop_v(2.0, 1e-6, 40000.0) > 0.15, "an IGBT at 40 kHz is not negligible"
+    assert vehicle.dead_time_drop_v(0.7, 0.0, 20000.0) == 0.0
+
+
+def test_the_readme_dead_time_table_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "esc-loss", "--esc-drop", "0.7",
+                          "--esc-dead-time", "1e-6", "--switch-hz", "20000"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the dead-time table in the README is not what the command prints"
+
+
 def test_the_readme_drop_table_is_the_commands_own_output():
     import subprocess
     import sys as _sys

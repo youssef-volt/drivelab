@@ -705,19 +705,43 @@ def esc_loss(motor, efficiencies=ESC_EFFICIENCIES, **car):
             "target_speed_mps": car.get("target_speed_mps", 10.0), "rows": rows}
 
 
+#: how long the two devices of a leg are both off, s, and the drop of the diode that carries the
+#: current while they are. Both assumed: 1 us is a slow bridge at 20 kHz and 0.7 V is a silicon body
+#: diode or a slow IGBT's forward drop.
+DEAD_TIME_S = 1e-6
+DIODE_DROP_V = 0.7
+
+
+def dead_time_drop_v(diode_v=DIODE_DROP_V, t_dead_s=DEAD_TIME_S, f_switch_hz=20000.0):
+    """The series drop the dead interval is worth, averaged over a period.
+
+    While both devices of a leg are off the current freewheels through a diode, which costs its
+    forward drop for ``2 * t_dead`` of every period. Averaged over the period that is a constant
+    voltage, ``diode_v * 2 * t_dead * f``, in series with everything else - the same shape as
+    ``esc_drop_v`` and a fraction of its size. It is separated out here because the drive section
+    charges a single constant for both, and the two are not the same number: at 1 us and 20 kHz the
+    dead interval is 4% of the period, so a 0.7 V diode is worth 28 mV, not 700.
+    """
+    return diode_v * 2.0 * t_dead_s * f_switch_hz
+
+
 #: conduction resistances to price the drive at, ohm. 4 mOhm is two 2 mOhm devices in the path, which
 #: is a plausible 30 A bridge; assumed, like everything else here.
 ESC_RESISTANCES = (0.002, 0.004, 0.008)
 
 
 def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), drops=(),
-               **car):
+               dead_time=None, **car):
     """The two ways to charge for the drive, on the same car, against a lossless run.
 
     A constant efficiency scales the bus, so it costs the same fraction everywhere and lands where
     the bus is the limit - at the top of the speed range. A series resistance costs I^2 R, so it is
     worst where the current is, which is the launch. The two models are not interchangeable and the
     difference is measurable: this runs both.
+
+    ``dead_time`` adds a row for the dead interval's own conduction, as a dict with ``diode_v``,
+    ``t_dead_s`` and ``f_switch_hz``: it is the same shape as the device drop and a fraction of its
+    size, and separating it says how much of that constant is really dead time.
 
     ``drops`` adds rows for the constant device drop, in volts: one device carries the current at
     any instant, so its forward drop is a constant voltage in series, which is the one loss of the
@@ -736,6 +760,17 @@ def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switchi
     for res in resistances:
         r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=res, **car)
         rows.append({"kind": "resistance", "value": res, "top_kmh": r["simulated_top_speed_kmh"],
+                     "t10_s": r["simulated_0_to_target_s"]})
+    if dead_time is not None:
+        # the dead interval's own conduction, priced on its own row so it is not confused with the
+        # device drop it is usually folded into
+        d_v = dead_time_drop_v(dead_time.get("diode_v", DIODE_DROP_V),
+                               dead_time.get("t_dead_s", DEAD_TIME_S),
+                               dead_time.get("f_switch_hz", 20000.0))
+        r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0, esc_drop_v=d_v, **car)
+        rows.append({"kind": "dead_time", "value": d_v,
+                     "dead_time_s": dead_time.get("t_dead_s", DEAD_TIME_S),
+                     "top_kmh": r["simulated_top_speed_kmh"],
                      "t10_s": r["simulated_0_to_target_s"]})
     for v_d in drops:
         r = simulate(motor, esc_efficiency=1.0, esc_resistance_ohm=0.0, esc_drop_v=v_d, **car)
@@ -768,6 +803,8 @@ def esc_models_markdown(rep):
             label = "%.0f mOhm series" % (1e3 * r["value"])
         elif r["kind"] == "drop":
             label = "%.1f V device drop" % r["value"]
+        elif r["kind"] == "dead_time":
+            label = "dead time %.0f us (%.0f mV)" % (r["dead_time_s"] * 1e6, 1e3 * r["value"])
         else:
             label = "%.0f kHz @ %.0f ns (%.2f%%)" % (
                 r["switch_hz"] / 1e3, r["switch_s"] * 1e9, 100.0 * r["value"])

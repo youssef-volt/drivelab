@@ -94,11 +94,15 @@ def cmd_esc_loss(args):
     car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
            "mass_kg": args.mass, "current_limit_a": args.current,
            "target_speed_mps": args.target, "t_end": 30.0}
-    if args.esc_rdson or args.switch_hz or args.esc_drop:
+    if args.esc_rdson or args.switch_hz or args.esc_drop or args.esc_dead_time:
         rep = vehicle.esc_models(motor, efficiencies=tuple(args.efficiencies),
                                  resistances=tuple(args.esc_rdson or ()),
                                  switching=[(hz, args.switch_s) for hz in (args.switch_hz or ())],
                                  drops=tuple(args.esc_drop or ()),
+                                 dead_time=({"t_dead_s": args.esc_dead_time,
+                                             "diode_v": args.esc_diode_v,
+                                             "f_switch_hz": (args.switch_hz or [20000.0])[0]}
+                                            if args.esc_dead_time else None),
                                  **car)
         if args.json:
             print(json.dumps(rep, indent=1))
@@ -559,6 +563,11 @@ def main():
     el.add_argument("--esc-rdson", type=float, nargs="+", default=None,
                     help="price the drive as a series resistance instead, ohm: the conduction loss "
                          "where it physically sits, against the constant-efficiency model")
+    el.add_argument("--esc-dead-time", type=float, default=None,
+                    help="price the dead interval's own conduction, s: the diode carries the current "
+                         "for 2*t_dead of every period, which is a constant drop of diode_v*2*t_dead*f")
+    el.add_argument("--esc-diode-v", type=float, default=vehicle.DIODE_DROP_V,
+                    help="forward drop of the diode that carries the current during the dead time, V")
     el.add_argument("--esc-drop", type=float, nargs="+", default=None,
                     help="price the drive's forward drop, volts: a constant voltage in series, which "
                          "is the one drive loss that does not shrink as the current falls")

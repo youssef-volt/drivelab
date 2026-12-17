@@ -639,8 +639,43 @@ times the motor's variation between units. The unit you buy is more predictable 
 describes it - which is the useful way round: more bench data would narrow the second number, and
 nothing here would narrow the first.
 
-### Which assumption the answer actually leans on
 
+### The dead interval's share of that constant
+
+A leg cannot switch instantly: both devices are off for the dead time, and while they are the current
+freewheels through a diode. That costs the diode's forward drop for `2 * t_dead` of every period,
+which averages to a constant voltage `diode_v * 2 * t_dead * f` in series - the same shape as the
+device drop and, at 1 us and 20 kHz, 4% of its size. `--esc-dead-time` prices it as its own row so it
+is not silently folded into the constant:
+
+```bash
+python3 -m drivelab esc-loss --esc-drop 0.7 --esc-dead-time 1e-6 --switch-hz 20000
+```
+
+```
+| drive model | top speed | against lossless | 0-10 m/s | against lossless |
+| --- | --- | --- | --- | --- |
+| 100% efficiency | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 98% efficiency | 37.10 km/h | -1.9% | 1.410 s | +5.1% |
+| 95% efficiency | 36.01 km/h | -4.8% | 2.201 s | +64.0% |
+| 90% efficiency | 34.19 km/h | -9.6% | never reaches it | - |
+| 85% efficiency | 32.36 km/h | -14.5% | never reaches it | - |
+| dead time 1 us (28 mV) | 37.74 km/h | -0.2% | 1.348 s | +0.4% |
+| 0.7 V device drop | 35.54 km/h | -6.1% | never reaches it | - |
+| 20 kHz @ 60 ns (99.64%) | 37.70 km/h | -0.3% | 1.351 s | +0.7% |
+```
+
+The dead interval is worth 28 mV against the 700 mV row beside it, so it costs 0.2% of top speed
+where the device drop costs 6.1% - a twenty-fifth of the effect. That is the useful answer to a
+question the section above left open: folding it into the constant was harmless at this car's
+currents, and the constant is the device's conduction, not the dead time. It is not always harmless:
+the dead interval scales with frequency and with the diode's drop, and an IGBT bridge at 40 kHz with
+a 2 V part would be 160 mV, a quarter of a MOSFET bridge's whole conduction loss.
+
+What the row cannot say: the dead time is assumed, and a real bridge's is set by its gate drive and
+chosen to avoid shoot-through rather than measured here; the diode's drop is assumed and moves with
+current; and the loss is charged on the average current the model carries, so the part of a period
+where the current is small and the diode drop dominates is not resolved.
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
 frontal area, drivetrain efficiency, traction. None of them was measured on a car. Rather than say
 "it is all uncertain", `assumptions` moves one at a time by 20% and reports what the car does:
@@ -1090,7 +1125,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 95 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 97 of them
 python3 tests/test_drivelab.py
 ```
 
