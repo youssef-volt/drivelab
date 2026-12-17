@@ -345,12 +345,11 @@ simulation keeps V0 at zero on purpose. What the table says is which motors that
 matters for, and it is not all of them.
 ```
 
-Of the 51 motors, 20 move the top speed by more than 1% and the median move is 0.00%, because most of
-the fitted offsets are near zero. The extreme rows are the ones to read: a **negative** V0 says the
-pack delivers more than its terminal voltage, which no wiring does, so it is not a drop - it is the
-fit absorbing something else, most likely the throttle-to-duty mapping. Putting that into the car
-would make the car faster for a reason that does not exist. So V0 stays at zero, and the table says
-which motors that choice is worth checking for.
+What that means for a shortlist: if the motor you picked is in the tail of that table, its top speed
+is being quoted from a fit that could not separate V0 from Ke, and the number to trust there is the
+held-out fit error beside it, not the speed. For the other thirty-one it makes no difference at all,
+which is why the car keeps the offset out rather than carrying a parameter that is unphysical in some
+rows.
 
 ### Which assumption the answer actually leans on
 
