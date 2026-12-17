@@ -915,6 +915,30 @@ def test_the_layout_block_lists_every_module_and_tool():
     assert not missing, missing
 
 
+def test_the_voltage_offset_the_car_leaves_out_is_priced():
+    """V0 is the fit's third number and the car does not use it; the size of that choice is measured."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rows = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"]
+    rep = vehicle.v0_effect(rows, limit=3)
+    assert rep["motors"] == len(rows), rep["motors"]
+    assert 5 <= rep["over_1pct"] <= 40, rep["over_1pct"]
+    worst = rep["rows"][0]
+    assert abs(worst["top_change_pct"]) > 30.0, worst
+    neg = [r for r in rep["all_rows"] if r["v0_v"] < -4.0]
+    assert neg and all(r["top_change_pct"] > 0 for r in neg), \
+        [(r["v0_v"], r["top_change_pct"]) for r in neg[:3]]
+
+
+def test_the_readme_v0_block_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "v0", "--fit", "results/fit_results.json"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_launch_is_traction_limited_for_most_of_it():
     """The cap holds for 1.160 s of the 1.342 s to 10 m/s, and lets go at 33.16 km/h."""
     import json

@@ -49,6 +49,32 @@ def cmd_fit(args):
     return rows
 
 
+def cmd_v0(args):
+    """What the fitted voltage offset would do if the simulation used it."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    rep = vehicle.v0_effect(rows, limit=args.show)
+    if args.json:
+        print(json.dumps({k: v for k, v in rep.items() if k != "all_rows"}, indent=1))
+        return rep
+    print(textwrap.fill(
+        "The fit returns three numbers per motor - R, Ke and a fixed voltage offset V0 - and the "
+        "vehicle simulation has only ever used the first two. This is what using the third would "
+        "cost: the demo car, once with V0 at zero and once with each motor's own fitted value.",
+        width=92))
+    print()
+    print(vehicle.v0_markdown(rep))
+    print(textwrap.fill(
+        "Of the %d motors, %d move the top speed by more than 1%% and the median move is %.2f%%. The "
+        "sign of the extreme rows is the interesting part: a negative V0 says the pack delivers more "
+        "than its terminal voltage, which no wiring does. It is the fit absorbing something else - "
+        "the throttle-to-duty mapping, most likely - so it is not a drop to subtract, and the "
+        "simulation keeps V0 at zero on purpose. What the table says is which motors that choice "
+        "matters for, and it is not all of them."
+        % (rep["motors"], rep["over_1pct"], rep["median_abs_pct"]), width=92))
+    return rep
+
+
 def cmd_launch(args):
     """Where a launch spends its time: on the traction cap or on the motor."""
     with open(args.fit) as fh:
@@ -406,6 +432,12 @@ def main():
     g.add_argument("--current", type=float, default=None)
     g.add_argument("--json", action="store_true")
     g.set_defaults(func=cmd_gear)
+
+    vp = sub.add_parser("v0", help="what the fitted voltage offset would do to the car")
+    vp.add_argument("--fit", default="results/fit_results.json")
+    vp.add_argument("--show", type=int, default=6, help="how many motors to list")
+    vp.add_argument("--json", action="store_true")
+    vp.set_defaults(func=cmd_v0)
 
     la = sub.add_parser("launch", help="where a launch spends its time: tyre or motor")
     la.add_argument("--fit", default="results/fit_results.json")

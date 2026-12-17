@@ -195,7 +195,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
              target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False,
-             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0,
+             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0, v0_v=0.0,
              rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
 
@@ -215,6 +215,11 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     ``t_max_c`` for a while, the way a real drive's current limit ramps. ``foldback_release_k`` keeps
     it folded back until the winding has cooled that many kelvin below the limit, instead of releasing
     the moment it dips under it. Both default to zero, which is the instantaneous clamp.
+
+    ``v0_v`` is the fixed voltage offset the fit also returns: the bench model is
+    ``V_batt * duty = R I + Ke w + V0``, and V0 absorbs the ESC's drop and the measurement's own
+    offset. It is zero here, which is what every number in this repository was computed with, and
+    ``v0_effect`` prices what dropping it costs for the motors whose V0 is not small.
 
     ``rotor_inertia_kgm2`` and ``wheel_inertia_kgm2`` add the energy that goes into spinning the
     rotating parts instead of into moving the car. They are referred to the wheel axle, so the rotor
@@ -269,7 +274,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         w_motor = v / wheel_radius_m * gear_ratio
         R = _thermal.resistance_at(R_cold, t_wind) if th else R_cold
         r_total = R + pack_resistance_ohm
-        i_avail = (battery_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
+        i_avail = (battery_v - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
             if not engaged and t_wind >= th["t_max_c"]:
@@ -334,7 +339,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
                     pt["tc"] = round(t_case, 2)
             trace.append(pt)
     w_motor = v / wheel_radius_m * gear_ratio
-    i_top = max(0.0, min(current_limit_a, (battery_v - Ke * w_motor) / (R + pack_resistance_ohm)))
+    i_top = max(0.0, min(current_limit_a,
+                        (battery_v - v0_v - Ke * w_motor) / (R + pack_resistance_ohm)))
     if foldback and i_cont is not None:
         i_top = min(i_top, i_fb)
     out = {
@@ -354,7 +360,7 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         "inertia_mass_kg": inertia_mass_kg,
         "trace": trace,
         "assumptions": {
-            "battery_v": battery_v, "pack_resistance_ohm": pack_resistance_ohm,
+            "battery_v": battery_v, "pack_resistance_ohm": pack_resistance_ohm, "v0_v": v0_v,
             "gear_ratio": gear_ratio,
             "wheel_radius_m": wheel_radius_m, "mass_kg": mass_kg,
             "current_limit_a": current_limit_a, "crr": crr, "cd": cd,
@@ -392,6 +398,47 @@ HOLD_GRADES = (0.0, 10.0, 20.0, 30.0, 40.0)
 
 
 LAUNCH_MU = (0.7, 0.9, 1.1)
+
+
+def v0_effect(rows, limit=10, **car):
+    """What the fitted V0 would do if the vehicle simulation used it.
+
+    The fit returns three numbers per motor - R, Ke and V0 - and the simulation has always used two.
+    This runs the demo car with and without each motor's own V0 and reports the change, so the size of
+    the omission is a number instead of a note.
+    """
+    base = dict({"battery_v": 11.1, "gear_ratio": 6.0, "wheel_radius_m": 0.035, "mass_kg": 1.2,
+                 "current_limit_a": 30.0, "target_speed_mps": 10.0}, **car)
+    out = []
+    for row in rows:
+        motor = {"Ke": row["Ke"], "R_ohm": row["R_mohm"] / 1000.0}
+        zero = simulate(motor, **base)
+        withv0 = simulate(motor, v0_v=row.get("V0_v", 0.0), **base)
+        top0, top1 = zero["simulated_top_speed_kmh"], withv0["simulated_top_speed_kmh"]
+        t0, t1 = zero["simulated_0_to_target_s"], withv0["simulated_0_to_target_s"]
+        out.append({"motor": row["motor"], "v0_v": row.get("V0_v", 0.0),
+                    "top_zero_kmh": top0, "top_v0_kmh": top1,
+                    "top_change_pct": (100.0 * (top1 - top0) / top0) if top0 else None,
+                    "t10_zero_s": t0, "t10_v0_s": t1,
+                    "t10_change_pct": (100.0 * (t1 - t0) / t0)
+                    if (t0 and t1) else None})
+    out.sort(key=lambda r: -abs(r["top_change_pct"] or 0.0))
+    return {"car": base, "motors": len(out),
+            "over_1pct": sum(1 for r in out if abs(r["top_change_pct"] or 0.0) > 1.0),
+            "median_abs_pct": sorted(abs(r["top_change_pct"] or 0.0) for r in out)[len(out) // 2],
+            "rows": out[:limit], "all_rows": out}
+
+
+def v0_markdown(rep):
+    lines = ["| motor | V0 | top, V0 at 0 | top, with V0 | change | 0-10, V0 at 0 | with V0 |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %s | %+.2f V | %.2f | %.2f | %+.1f%% | %s | %s |"
+                     % (r["motor"], r["v0_v"], r["top_zero_kmh"], r["top_v0_kmh"],
+                        r["top_change_pct"] or 0.0,
+                        "never" if r["t10_zero_s"] is None else "%.2f s" % r["t10_zero_s"],
+                        "never" if r["t10_v0_s"] is None else "%.2f s" % r["t10_v0_s"]))
+    return "\n".join(lines) + "\n"
 
 
 def launch(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, current_limit_a,

@@ -313,6 +313,45 @@ the winding's 14.69 A rating even though it is well inside the 30 A current limi
 to stand still on a hill is sized by the continuous rating, which is a number the acceleration and top
 speed sections never use.
 
+### The third number the fit returns, which the car does not use
+
+The fit solves `V_batt * duty = R I + Ke w + V0` for three numbers per motor. The vehicle simulation
+takes the first two and leaves V0 out. That is a choice, not an oversight, and `v0` prices it: the
+demo car with each motor's own V0 against the same car with V0 at zero.
+
+```bash
+python3 -m drivelab v0 --fit results/fit_results.json
+```
+
+```
+The fit returns three numbers per motor - R, Ke and a fixed voltage offset V0 - and the
+vehicle simulation has only ever used the first two. This is what using the third would
+cost: the demo car, once with V0 at zero and once with each motor's own fitted value.
+
+| motor | V0 | top, V0 at 0 | top, with V0 | change | 0-10, V0 at 0 | with V0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | -8.58 V | 25.66 | 45.34 | +76.7% | never | 1.28 s |
+| Flash Hobby Arthur 2807 | -5.90 V | 23.44 | 35.65 | +52.1% | never | never |
+| T-Motor Pacer V3.2 2207 | -5.77 V | 29.79 | 45.04 | +51.2% | never | 1.28 s |
+| Axisflying AF2207.5 | -5.69 V | 29.63 | 44.54 | +50.3% | never | 1.28 s |
+| BrotherHobby Avenger 2808 | +4.96 V | 56.75 | 35.34 | -37.7% | 1.28 s | never |
+| T-Motor F60 2207.5 Pro V-LV | -4.22 V | 32.50 | 44.55 | +37.1% | never | 1.28 s |
+
+Of the 51 motors, 20 move the top speed by more than 1% and the median move is 0.00%. The
+sign of the extreme rows is the interesting part: a negative V0 says the pack delivers more
+than its terminal voltage, which no wiring does. It is the fit absorbing something else -
+the throttle-to-duty mapping, most likely - so it is not a drop to subtract, and the
+simulation keeps V0 at zero on purpose. What the table says is which motors that choice
+matters for, and it is not all of them.
+```
+
+Of the 51 motors, 20 move the top speed by more than 1% and the median move is 0.00%, because most of
+the fitted offsets are near zero. The extreme rows are the ones to read: a **negative** V0 says the
+pack delivers more than its terminal voltage, which no wiring does, so it is not a drop - it is the
+fit absorbing something else, most likely the throttle-to-duty mapping. Putting that into the car
+would make the car faster for a reason that does not exist. So V0 stays at zero, and the table says
+which motors that choice is worth checking for.
+
 ### Which assumption the answer actually leans on
 
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
@@ -722,7 +761,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 74 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 76 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -733,7 +772,9 @@ Requires Python 3.10+, numpy and matplotlib.
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
-- **Current is not modelled well.** Resistance, back-EMF and nothing else. No ESC switching losses. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+- **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
+  the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). No ESC switching losses. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high
@@ -789,7 +830,7 @@ drivelab/audit.py           which fitted groups are usable, and which bars say s
 drivelab/gearing.py         which gear ratios reach a target speed, and the fastest one
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim, launch, gear, thermal, sensitivity, audit
+drivelab/__main__.py        CLI: fit, sim, launch, v0, gear, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/make_gif.py           rebuilds the gear-sweep animation from the same result files
