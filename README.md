@@ -815,6 +815,51 @@ measured temperature, has hysteresis and a fold-back ramp, and usually derates t
 the motor. What this gets right is the direction: a run that asks for more current than the winding
 can hold does not produce a car that keeps climbing.
 
+### What the protection itself costs
+
+The clamp above is the simplest protection there is: nothing happens until the winding reaches the
+limit, and then the current is the continuous rating. A real loop does not work that way, and the
+difference is measurable on the same run. `foldback` puts five of them through it:
+
+```bash
+python3 -m drivelab foldback --fit results/fit_results.json
+```
+
+```
+| protection | peak winding | over 120 C | derating starts | current held |
+| --- | --- | --- | --- | --- |
+| latched clamp | 120.0 C | 0.0 s | 6.5 s | 14.7 A |
+| clamp, 2 s response | 138.5 C | 113.5 s | 6.5 s | 14.7 A |
+| integrator, 5 A/(K s) | 120.7 C | 0.5 s | 5.8 s | 14.7 A |
+| integrator, 20 A/(K s) | 117.9 C | 0.0 s | 5.8 s | 14.7 A |
+| integrator, 60 A/(K s) | 116.7 C | 0.0 s | 5.8 s | 14.7 A |
+
+The latch sits exactly on the limit (120.0 C) because that is what it does: nothing happens
+until the winding gets there. A two-second response lets it run to 138.5 C before the
+current comes down, 18.5 K past a limit the protection is supposed to be holding. An
+integrator starts derating at 5.8 s instead of 6.5 s and peaks at 116.7 C, under the limit,
+because it acts on the temperature error rather than on the crossing.
+
+What it costs: the integrator gives up current before it has to. All of these settle at the
+same continuous rating, so the price is paid in the seconds before that, and a stiffer
+integrator pays it earlier - 60 A/(K s) peaks lower than 20 and gets there sooner. The
+threshold it acts on is assumed, like the thermal path itself: this is one lump with a
+resistance and a capacitance nobody measured.
+```
+
+The latch sits exactly on the limit because that is what a latch does. Give it a two-second response
+and the winding runs to 138.5 C - 18.5 K past the limit the protection exists to hold - and stays
+above it for 113.5 s of the 120 s run, because the current comes down slowly enough that the winding
+never gets back under. An integrator on the temperature error starts derating at 5.8 s, before the
+limit, and peaks under it: 120.7 C at 5 A/(K s), 117.9 at 20, 116.7 at 60.
+
+What the integrator costs is current it did not have to give up, in the seconds before the crossing,
+and a stiffer one pays that price earlier. All five settle at the same 14.7 A, which is the
+continuous rating and is set by the thermal path rather than by the protection. The soft threshold
+the integrator acts on is assumed, like the resistance and the capacitance: the shape of the
+protection is modelled here, not the winding.
+
+
 ## Reproduce it
 
 ```bash
@@ -844,6 +889,8 @@ python3 -m drivelab inertia --fit results/fit_results.json --rank 0
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
 #    add --foldback to see the drive hold the continuous rating instead of outrunning the winding
+# 3e. the same run under five protections, so the overshoot each one allows is a number
+python3 -m drivelab foldback --fit results/fit_results.json
 # 3c2. the same climb with the winding coupled to a case instead of one lump
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 120 --thermal \
@@ -868,7 +915,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 82 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 84 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -918,8 +965,12 @@ Requires Python 3.10+, numpy and matplotlib.
   205.6 s with a 40 J/K case on the same run), not where the winding settles (130.7 C either way).
   The simulation reports when the winding passes the
   limit, and with `--foldback` it derates to the continuous rating there. That derating has a
-  response time and a release band now (`--foldback-tau`, `--foldback-release`), but it is still one
-  clamp on the current with no integrator: a stand-in for a protection loop, not one. The defaults
+  response time, a release band and now an integrator on the temperature error
+  (`--foldback-tau`, `--foldback-release`, `--foldback-integral`), and `foldback` prices all three:
+  the latch holds the winding at 120.0 C, a 2 s response lets it reach 138.5 C and stay above the
+  limit for 113.5 s of a 120 s run, and an integrator peaks at 116.7-120.7 C depending on its gain.
+  The soft threshold the integrator acts on is assumed, so the shape of the protection is modelled
+  here and the winding is not. The defaults
   are the instantaneous clamp. The response time is what lets the winding past the limit: on the
   30 A, 30% grade, 6 kg run above, the clamp peaks at 120.0 C, a 2 s protection at 123.0 C and a 5 s
   one at 125.8 C, and all three settle at the same 14.7 A rating. `--foldback-tau 2` reproduces it.

@@ -388,6 +388,25 @@ def cmd_sim(args):
     print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
 
 
+def cmd_foldback(args):
+    """The same thermal run under each protection, so the overshoot is a number."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    therm = {"rth_k_per_w": args.rth, "cth_j_per_k": args.cth, "t_amb_c": args.ambient,
+             "t_max_c": args.tmax}
+    rep = vehicle.foldback_compare(motor, battery_v=args.battery, gear_ratio=args.gear,
+                                   wheel_radius_m=args.wheel, mass_kg=args.mass,
+                                   current_limit_a=args.current, target_speed_mps=args.target,
+                                   t_end=args.t_end, grade_pct=args.grade, thermal=therm)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.foldback_compare_markdown(rep))
+    return rep
+
+
 def cmd_thermal(args):
     """The current a winding can hold, from the measured resistance and an assumed thermal path."""
     with open(args.fit) as fh:
@@ -576,6 +595,10 @@ def main():
     s.add_argument("--foldback-tau", type=float, default=0.0,
                    help="with --foldback, how long the protection takes to bring the current down "
                         "to the rating, s; 0 is the instantaneous clamp")
+    s.add_argument("--foldback-integral", type=float, default=0.0,
+                   help="with --foldback, an integrator on the winding temperature in A per K s: "
+                        "the ceiling falls while the winding is over a soft threshold and recovers "
+                        "under it, instead of latching at the limit")
     s.add_argument("--foldback-release", type=float, default=0.0,
                    help="with --foldback, kelvin below the limit the winding must cool before the "
                         "current limit is released again")
@@ -592,6 +615,24 @@ def main():
     s.add_argument("--tmax", type=float, default=thermal.DEFAULT_T_MAX_C)
     s.add_argument("--out", default="results")
     s.set_defaults(func=cmd_sim)
+    fb = sub.add_parser("foldback", help="what each protection costs the same thermal run")
+    fb.add_argument("--fit", default="results/fit_results.json")
+    fb.add_argument("--rank", type=int, default=0)
+    fb.add_argument("--battery", type=float, default=11.1)
+    fb.add_argument("--gear", type=float, default=6.0)
+    fb.add_argument("--wheel", type=float, default=0.035)
+    fb.add_argument("--mass", type=float, default=6.0)
+    fb.add_argument("--current", type=float, default=30.0)
+    fb.add_argument("--target", type=float, default=10.0)
+    fb.add_argument("--grade", type=float, default=30.0)
+    fb.add_argument("--t-end", type=float, default=120.0)
+    fb.add_argument("--rth", type=float, default=2.0)
+    fb.add_argument("--cth", type=float, default=8.0)
+    fb.add_argument("--ambient", type=float, default=25.0)
+    fb.add_argument("--tmax", type=float, default=120.0)
+    fb.add_argument("--json", action="store_true")
+    fb.set_defaults(func=cmd_foldback)
+
     t = sub.add_parser("thermal", help="continuous current and duty cycle from the fitted resistance")
     t.add_argument("--fit", default="results/fit_results.json")
     t.add_argument("--rth", type=float, default=thermal.DEFAULT_RTH_K_PER_W,

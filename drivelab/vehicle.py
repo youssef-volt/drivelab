@@ -196,7 +196,8 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
              current_limit_a, crr=0.02, cd=0.9, area_m2=0.05,
              drivetrain_eff=0.9, traction_mu=0.9, t_end=60.0, dt=0.001,
              target_speed_mps=20.0, grade_pct=0.0, thermal=None, foldback=False,
-             foldback_tau_s=0.0, foldback_release_k=0.0, pack_resistance_ohm=0.0, v0_v=0.0,
+             foldback_tau_s=0.0, foldback_release_k=0.0, foldback_integral_a_per_k_s=0.0,
+             foldback_soft_k=5.0, pack_resistance_ohm=0.0, v0_v=0.0,
              rotor_inertia_kgm2=0.0, wheel_inertia_kgm2=0.0, driven_wheels=2,
              esc_efficiency=1.0):
     """Integrate a point-mass vehicle. Returns a dict of simulated results and a trace.
@@ -211,6 +212,12 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
     reaches ``t_max_c`` the current is held at the continuous rating, which is the current that
     holds that temperature. Without it the run keeps asking for the drive limit and the temperature
     runs away, which is a simulation of a protection that no drive actually lacks.
+
+    ``foldback_integral_a_per_k_s`` replaces the latch with an integrator, which is what a real
+    protection loop has: the current ceiling falls while the winding is above a soft threshold
+    (``foldback_soft_k`` below the limit) and recovers when it is under it, so the loop starts
+    derating before the limit is reached instead of after. Zero is the latch, and every number
+    published before this existed.
 
     ``foldback_tau_s`` gives that protection a finite response: the current ceiling moves toward the
     continuous rating with that time constant instead of jumping to it, so the winding overshoots
@@ -288,17 +295,27 @@ def simulate(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
         i_avail = (v_bus - v0_v - Ke * w_motor) / r_total if r_total > 0 else 0.0
         i = max(0.0, min(current_limit_a, i_avail))
         if foldback and i_cont is not None:
-            if not engaged and t_wind >= th["t_max_c"]:
-                engaged = True
-                if foldback_at is None:
+            if foldback_integral_a_per_k_s > 0.0:
+                # an integrator on the temperature error, which is what a protection loop is: the
+                # ceiling walks down while the winding is over the soft threshold and back up when
+                # it is under it, so the derating starts before the limit rather than after it
+                soft = th["t_max_c"] - foldback_soft_k
+                i_fb = min(current_limit_a,
+                           max(0.0, i_fb - foldback_integral_a_per_k_s * (t_wind - soft) * dt))
+                if i_fb < current_limit_a - 1e-9 and foldback_at is None:
                     foldback_at = t
-            elif engaged and t_wind < th["t_max_c"] - foldback_release_k:
-                engaged = False
-            ceiling = i_cont if engaged else current_limit_a
-            if foldback_tau_s > 0.0:
-                i_fb += (ceiling - i_fb) * min(1.0, dt / foldback_tau_s)
             else:
-                i_fb = ceiling
+                if not engaged and t_wind >= th["t_max_c"]:
+                    engaged = True
+                    if foldback_at is None:
+                        foldback_at = t
+                elif engaged and t_wind < th["t_max_c"] - foldback_release_k:
+                    engaged = False
+                ceiling = i_cont if engaged else current_limit_a
+                if foldback_tau_s > 0.0:
+                    i_fb += (ceiling - i_fb) * min(1.0, dt / foldback_tau_s)
+                else:
+                    i_fb = ceiling
             i = min(i, i_fb)
         torque = Ke * i
         f_drive = torque * gear_ratio * drivetrain_eff / wheel_radius_m
@@ -457,6 +474,74 @@ def v0_markdown(rep):
 #: repository states by how much.
 SPREAD_R_PCT = 0.10
 SPREAD_KE_PCT = 0.03
+
+
+#: the protection cases `foldback_compare` runs: label and the kwargs that make it
+FOLDBACK_CASES = (
+    ("latched clamp", {}),
+    ("clamp, 2 s response", {"foldback_tau_s": 2.0}),
+    ("integrator, 5 A/(K s)", {"foldback_integral_a_per_k_s": 5.0}),
+    ("integrator, 20 A/(K s)", {"foldback_integral_a_per_k_s": 20.0}),
+    ("integrator, 60 A/(K s)", {"foldback_integral_a_per_k_s": 60.0}),
+)
+
+
+def foldback_compare(motor, cases=FOLDBACK_CASES, **car):
+    """The same thermal run under each protection: how far past the limit it lets the winding go.
+
+    The latch is the model this repository had: nothing happens until the winding reaches the limit
+    and then the current is the continuous rating, which by construction holds it there. A response
+    time lets the winding run past the limit before the current comes down. An integrator on the
+    temperature error starts derating before the limit instead, which is what a real protection loop
+    does, and the cost of it is that the drive gives up current it did not have to.
+    """
+    rows = []
+    for label, kw in cases:
+        r = simulate(motor, foldback=True, **dict(car, **kw))
+        above = None
+        t_max = (car.get("thermal") or {}).get("t_max_c", _thermal.DEFAULT_T_MAX_C)
+        trace = r.get("trace") or []
+        if trace and "tw" in trace[0]:
+            step_s = trace[1]["t"] - trace[0]["t"] if len(trace) > 1 else 0.0
+            above = step_s * sum(1 for p in trace if p.get("tw", 0.0) > t_max)
+        rows.append({"case": label, "peak_winding_c": r["winding_temp_c_max"],
+                     "above_limit_s": above, "engages_at_s": r["foldback_at_s"],
+                     "final_current_a": r["current_after_foldback_a"],
+                     "top_speed_kmh": r["simulated_top_speed_kmh"]})
+    return {"t_max_c": t_max, "rows": rows}
+
+
+def foldback_compare_markdown(rep):
+    lines = ["| protection | peak winding | over %.0f C | derating starts | current held |" % rep["t_max_c"],
+             "| --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %s | %.1f C | %s | %s | %.1f A |" % (
+            r["case"], r["peak_winding_c"],
+            "-" if r["above_limit_s"] is None else "%.1f s" % r["above_limit_s"],
+            "-" if r["engages_at_s"] is None else "%.1f s" % r["engages_at_s"],
+            r["final_current_a"]))
+    lines.append("")
+    clamp = rep["rows"][0]
+    tau = next((r for r in rep["rows"] if "response" in r["case"]), None)
+    best_i = max((r for r in rep["rows"] if "integrator" in r["case"]),
+                 key=lambda r: -r["peak_winding_c"])
+    lines.append(textwrap.fill(
+        "The latch sits exactly on the limit (%.1f C) because that is what it does: nothing happens "
+        "until the winding gets there. A two-second response lets it run to %.1f C before the current "
+        "comes down, %.1f K past a limit the protection is supposed to be holding. An integrator "
+        "starts derating at %.1f s instead of %.1f s and peaks at %.1f C, under the limit, because it "
+        "acts on the temperature error rather than on the crossing."
+        % (clamp["peak_winding_c"], tau["peak_winding_c"],
+           tau["peak_winding_c"] - rep["t_max_c"], best_i["engages_at_s"],
+           clamp["engages_at_s"], best_i["peak_winding_c"]), width=92))
+    lines.append("")
+    lines.append(textwrap.fill(
+        "What it costs: the integrator gives up current before it has to. All of these settle at the "
+        "same continuous rating, so the price is paid in the seconds before that, and a stiffer "
+        "integrator pays it earlier - 60 A/(K s) peaks lower than 20 and gets there sooner. The "
+        "threshold it acts on is assumed, like the thermal path itself: this is one lump with a "
+        "resistance and a capacitance nobody measured.", width=92))
+    return "\n".join(lines)
 
 
 def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, **car):

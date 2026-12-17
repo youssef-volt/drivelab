@@ -1240,6 +1240,27 @@ def test_the_readme_states_the_number_of_tests_it_actually_has():
     text = open(os.path.join(root, "README.md")).read()
     assert "every test_* function in the file runs, %d of them" % count in text, count
 
+def test_the_integrator_holds_the_winding_under_a_limit_the_latch_sits_on():
+    """A response time overshoots the limit; an integrator on the error does not."""
+    motor = {"Ke": 0.006, "R_ohm": 0.08}
+    th = {"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0, "t_max_c": 120.0}
+    car = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=6.0,
+               current_limit_a=30.0, target_speed_mps=10.0, t_end=120.0, grade_pct=30.0,
+               thermal=th)
+    rep = vehicle.foldback_compare(motor, **car)
+    by = {r["case"]: r for r in rep["rows"]}
+    latch = by["latched clamp"]
+    tau = by["clamp, 2 s response"]
+    integ = by["integrator, 20 A/(K s)"]
+    assert abs(latch["peak_winding_c"] - 120.0) < 0.5, latch
+    assert tau["peak_winding_c"] > latch["peak_winding_c"] + 1.0, tau
+    assert integ["peak_winding_c"] <= 120.0, integ
+    assert integ["engages_at_s"] < latch["engages_at_s"], (integ, latch)
+    # every protection settles at the same continuous rating: it is set by the thermal path
+    finals = [r["final_current_a"] for r in rep["rows"]]
+    assert max(finals) - min(finals) < 0.2, finals
+
+
 def test_unit_spread_moves_the_numbers_inside_the_tolerance():
     """Every unit is inside the stated tolerance, and the distribution brackets the nominal run."""
     motor = {"Ke": 0.006, "R_ohm": 0.08}
@@ -1250,6 +1271,16 @@ def test_unit_spread_moves_the_numbers_inside_the_tolerance():
     assert rep["top_kmh"]["p5"] <= rep["top_kmh"]["median"] <= rep["top_kmh"]["p95"]
     assert rep["top_kmh"]["p5"] < rep["nominal_top_kmh"] < rep["top_kmh"]["p95"]
     assert rep["miss_target"] + len([r for r in rep["rows"] if r["t10_s"] is not None]) == 40
+
+
+def test_the_readme_foldback_table_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "foldback", "--fit",
+                          "results/fit_results.json"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
 
 
 def test_the_readme_spread_table_is_the_commands_own_output():
