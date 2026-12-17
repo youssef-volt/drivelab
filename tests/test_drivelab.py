@@ -1451,6 +1451,29 @@ def test_a_constant_drop_is_the_loss_that_bites_at_light_current():
     assert vehicle.simulate(motor, esc_drop_v=0.0, **car)["simulated_top_speed_kmh"] ==         ref["simulated_top_speed_kmh"]
 
 
+def test_the_switching_loss_is_flat_in_duty_because_the_model_is_linear():
+    # the section's claim: no duty dependence is possible here, and the reason is the linearity
+    from drivelab import vehicle
+    rep = vehicle.switching_duty_table(i_mean_a=30.0)
+    losses = [r["switching_w"] for r in rep["rows"]]
+    assert max(losses) - min(losses) < 1e-12, losses
+    for d in (0.05, 0.5, 0.95):
+        e = vehicle.switching_edges(30.0, 6.0, d)
+        assert abs(0.5 * (e["i_low_a"] + e["i_high_a"]) - 30.0) < 1e-12
+    assert vehicle.switching_edges(2.0, 6.0, 0.5)["i_low_a"] < 0.0
+
+
+def test_the_readme_switch_duty_table_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "drivelab", "esc-loss", "--switch-edges",
+                          "--current", "30"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the duty table in the README is not what the command prints"
+
+
 def test_the_dead_interval_is_a_fortieth_of_the_device_drop():
     # the section's claim: dead-time conduction is real, small, and separable from the constant drop
     from drivelab import vehicle

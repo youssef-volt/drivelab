@@ -706,8 +706,48 @@ different reason, the fit's own error, which `sensitivity` reports at 4% on the 
 a typical one: the aerodynamics are not what to argue about. And the acceleration time is a traction
 number, so anyone quoting 0-10 m/s from this repository is quoting the guess in `traction_mu`.
 
-### Where a launch spends its time
 
+### Why the switching term has no duty dependence
+
+The last gap the section named is that the switching loss is charged the same way at every duty,
+which a real bridge is not. Writing it down shows the answer is in the model rather than in the
+numbers: the ripple inside a period is a triangle, and a triangle's mean is the mean of its two
+extremes, so the two edges of a period carry the same pair of currents whichever way the duty splits
+the period. Since the loss is linear in the edge current, the two edges' losses sum to the same
+number at every duty:
+
+```bash
+python3 -m drivelab esc-loss --switch-edges --current 30
+```
+
+```
+| duty | edge currents | their sum | switching loss |
+| --- | --- | --- | --- |
+| 0.1 | 27.0 A, 33.0 A | 60.0 A | 2.40 W |
+| 0.3 | 27.0 A, 33.0 A | 60.0 A | 2.40 W |
+| 0.5 | 27.0 A, 33.0 A | 60.0 A | 2.40 W |
+| 0.7 | 27.0 A, 33.0 A | 60.0 A | 2.40 W |
+| 0.9 | 27.0 A, 33.0 A | 60.0 A | 2.40 W |
+
+At 30 A mean with 20% ripple the two edges of a period carry the same pair of currents at
+every duty, so the loss is flat: 2.40 W from 10% to 90%. That is not a property of a bridge,
+it is a property of this model - the loss is linear in the edge current and a triangle's
+mean is the mean of its extremes, so splitting the period differently cannot change the sum.
+A real duty dependence needs a nonlinearity: output capacitance, reverse recovery, or
+discontinuous conduction where the current reaches zero before the next edge, none of which
+is modelled here.
+```
+
+Flat at 2.40 W from 10% to 90% duty, and it would be flat at any ripple: that is a property of a loss
+proportional to current, not of a bridge. A real duty dependence needs a nonlinearity - output
+capacitance, reverse recovery, or discontinuous conduction where the current reaches zero before the
+next edge - and none of those is in this model. The one place the model does break is visible in its
+own numbers: below a mean current of half the ripple the low edge current goes negative, which is
+the discontinuity showing up as an impossible number rather than as a loss.
+
+So the honest statement for a reader is that the switching row is a duty-independent estimate, right
+to about the ripple fraction, and a drive working at light current or at the extremes of the duty
+range is outside it.
 The traction cap is a force, the drive is a torque, and they cross somewhere in the launch. `launch`
 runs the same car at three traction coefficients and reports when the cap lets go, how long it was
 holding, and what the 0-10 m/s time costs at each:
@@ -1125,7 +1165,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 97 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 99 of them
 python3 tests/test_drivelab.py
 ```
 

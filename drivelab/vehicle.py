@@ -730,6 +730,60 @@ def dead_time_drop_v(diode_v=DIODE_DROP_V, t_dead_s=DEAD_TIME_S, f_switch_hz=200
 ESC_RESISTANCES = (0.002, 0.004, 0.008)
 
 
+def switching_edges(i_mean_a, ripple_pp_a, duty):
+    """The currents at the two switching edges of a period, and what they cost.
+
+    The ripple inside a period is a triangle, so its mean is the mean of its extremes whatever the
+    duty splits it into: the two edges of a period see the same two currents either way round. Since
+    the switching loss is linear in the edge current, the two edges' losses sum to the same number at
+    every duty - which is why this model has no duty dependence at all, and why a real one does: it
+    needs a nonlinearity (output capacitance, reverse recovery, or discontinuous conduction at low
+    duty), and none of those is in here.
+    """
+    lo = i_mean_a - 0.5 * ripple_pp_a
+    hi = i_mean_a + 0.5 * ripple_pp_a
+    return {"duty": duty, "i_low_a": lo, "i_high_a": hi,
+            "edge_current_sum_a": abs(lo) + abs(hi)}
+
+
+#: peak-to-peak ripple as a fraction of the mean current, for the duty table. Assumed: 20% is a
+#: plausible 20 kHz ripple on a low-inductance hobby winding at part throttle.
+RIPPLE_FRAC = 0.20
+
+
+def switching_duty_table(i_mean_a=30.0, ripple_frac=RIPPLE_FRAC, duties=(0.1, 0.3, 0.5, 0.7, 0.9),
+                         f_switch_hz=20000.0, t_switch_s=60e-9, v_bus=11.1):
+    """Switching loss against duty at a fixed mean current: the loss that does not move."""
+    ripple = ripple_frac * i_mean_a
+    rows = []
+    for d in duties:
+        e = switching_edges(i_mean_a, ripple, d)
+        # two edges per period, ESC_LEGS legs, each edge costing V*I*t
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * e["edge_current_sum_a"]
+        e["switching_w"] = p_sw
+        rows.append(e)
+    return {"i_mean_a": i_mean_a, "ripple_pp_a": ripple, "ripple_frac": ripple_frac,
+            "f_switch_hz": f_switch_hz, "t_switch_s": t_switch_s, "v_bus": v_bus, "rows": rows}
+
+
+def switching_duty_markdown(rep):
+    lines = ["| duty | edge currents | their sum | switching loss |",
+             "| --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.1f | %.1f A, %.1f A | %.1f A | %.2f W |" % (
+            r["duty"], r["i_low_a"], r["i_high_a"], r["edge_current_sum_a"], r["switching_w"]))
+    lines.append("")
+    lines.append(textwrap.fill(
+        "At %.0f A mean with %.0f%% ripple the two edges of a period carry the same pair of currents at "
+        "every duty, so the loss is flat: %.2f W from 10%% to 90%%. That is not a property of a bridge, "
+        "it is a property of this model - the loss is linear in the edge current and a triangle's mean "
+        "is the mean of its extremes, so splitting the period differently cannot change the sum. A real "
+        "duty dependence needs a nonlinearity: output capacitance, reverse recovery, or discontinuous "
+        "conduction where the current reaches zero before the next edge, none of which is modelled here."
+        % (rep["i_mean_a"], 100.0 * rep["ripple_frac"], rep["rows"][0]["switching_w"]), width=92))
+    return "\n".join(lines)
+
+
 def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), drops=(),
                dead_time=None, **car):
     """The two ways to charge for the drive, on the same car, against a lossless run.

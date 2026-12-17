@@ -94,6 +94,14 @@ def cmd_esc_loss(args):
     car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
            "mass_kg": args.mass, "current_limit_a": args.current,
            "target_speed_mps": args.target, "t_end": 30.0}
+    if args.switch_edges:
+        rep = vehicle.switching_duty_table(i_mean_a=args.current, f_switch_hz=args.switch_hz_edges,
+                                           t_switch_s=args.switch_s, v_bus=args.battery)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(vehicle.switching_duty_markdown(rep))
+        return rep
     if args.esc_rdson or args.switch_hz or args.esc_drop or args.esc_dead_time:
         rep = vehicle.esc_models(motor, efficiencies=tuple(args.efficiencies),
                                  resistances=tuple(args.esc_rdson or ()),
@@ -563,6 +571,11 @@ def main():
     el.add_argument("--esc-rdson", type=float, nargs="+", default=None,
                     help="price the drive as a series resistance instead, ohm: the conduction loss "
                          "where it physically sits, against the constant-efficiency model")
+    el.add_argument("--switch-edges", action="store_true",
+                    help="switching loss against duty at a fixed mean current: the table that shows "
+                         "this model has no duty dependence, and why a real bridge does")
+    el.add_argument("--switch-hz-edges", type=float, default=20000.0,
+                    help="switching frequency for --switch-edges, Hz")
     el.add_argument("--esc-dead-time", type=float, default=None,
                     help="price the dead interval's own conduction, s: the diode carries the current "
                          "for 2*t_dead of every period, which is a constant drop of diode_v*2*t_dead*f")
