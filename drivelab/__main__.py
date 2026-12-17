@@ -4,6 +4,7 @@ import textwrap
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from . import pick
 from . import audit, data, fit, gearing, report, sensitivity, thermal, vehicle
 
 
@@ -281,6 +282,21 @@ def cmd_gear(args):
     return reps
 
 
+def cmd_pick(args):
+    """Which fitted motors reach a target speed at this gear, and which fits are worth trusting."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    car = {k: v for k, v in (("battery_v", args.battery), ("wheel_radius_m", args.wheel),
+                             ("mass_kg", args.mass), ("current_limit_a", args.current))
+           if v is not None}
+    rep = pick.pick(rows, args.target, args.gear, **car)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(pick.to_markdown(rep, show=args.show))
+    return rep
+
+
 def cmd_sim(args):
     with open(args.fit, ) as fh:
         doc = json.load(fh)
@@ -546,6 +562,19 @@ def main():
     g.add_argument("--current", type=float, default=None)
     g.add_argument("--json", action="store_true")
     g.set_defaults(func=cmd_gear)
+
+    pk = sub.add_parser("pick", help="which fitted motors reach a target speed at a given gear, "
+                                     "ranked by how good their fit is")
+    pk.add_argument("--fit", default="results/fit_results.json")
+    pk.add_argument("--target", type=float, default=60.0, help="target speed, km/h")
+    pk.add_argument("--gear", type=float, default=2.0)
+    pk.add_argument("--show", type=int, default=8, help="how many motors to list")
+    pk.add_argument("--battery", type=float, default=None)
+    pk.add_argument("--wheel", type=float, default=None)
+    pk.add_argument("--mass", type=float, default=None)
+    pk.add_argument("--current", type=float, default=None)
+    pk.add_argument("--json", action="store_true")
+    pk.set_defaults(func=cmd_pick)
 
     vp = sub.add_parser("v0", help="what the fitted voltage offset would do to the car")
     vp.add_argument("--fit", default="results/fit_results.json")

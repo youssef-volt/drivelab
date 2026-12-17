@@ -1303,6 +1303,37 @@ def test_the_readme_esc_table_is_the_commands_own_output():
     assert "```\n" + out.rstrip("\n") + "\n```" in text
 
 
+
+def test_the_readme_pick_block_is_the_commands_own_output():
+    import json as _json
+    import os as _os
+    from drivelab import pick
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    rows = _json.load(open(_os.path.join(root, "results", "fit_results.json")))["rows"]
+    rep = pick.pick(rows, 60.0, 2.0)
+    text = pick.to_markdown(rep, show=6)
+    readme = open(_os.path.join(root, "README.md")).read()
+    assert text in readme, "the pick block in the README is not what the code prints"
+
+
+def test_pick_ranks_by_the_fit_and_counts_what_reaches():
+    import json as _json
+    import os as _os
+    from drivelab import gearing, pick
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    rows = _json.load(open(_os.path.join(root, "results", "fit_results.json")))["rows"]
+    rep = pick.pick(rows, 60.0, 2.0)
+    # the count is not taken on trust: it is the number of rows whose simulated speed is over target
+    manual = sum(1 for r in rows
+                 if gearing._top({"Ke": r["Ke"], "R_ohm": r["R_mohm"] / 1000.0}, 2.0) >= 60.0)
+    assert rep["n_reach"] == manual, (rep["n_reach"], manual)
+    reaching = [r for r in rep["rows"] if r["reaches"]]
+    errs = [r["err_speed_pct"] for r in reaching]
+    assert errs == sorted(errs), "rows that reach the target are not ordered by their fit error"
+    assert all(not r["reaches"] for r in rep["rows"][len(reaching):]), \
+        "a row that reaches the target is listed after one that does not"
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

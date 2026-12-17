@@ -228,6 +228,46 @@ and by 50 km/h the car has to be geared close to its peak-power point. An end of
 lands on the edge of the search grid is reported as "at most" or "at least" instead of as a number,
 because the grid's edge is not the model's answer.
 
+### The same question across motors
+
+`gear` answers that question for one motor. The question someone shopping asks is the other way
+round: of the motors this package has fitted, which reach the speed I need at the ratio I have. It has
+a trap in it, because the 51 fitted groups are not equally good models - the worst misses its own
+held-out propeller by 184.9% - so a motor can reach a target in the simulation and mean nothing.
+`pick` answers both halves in one table and ranks by the fit, not by the predicted speed:
+
+```bash
+python3 -m drivelab pick --target 60 --gear 2.0
+```
+
+```
+30 of 51 fitted groups reach 60 km/h at a 2.00 gear ratio, 11.1 V, 1.2 kg, 30 A: 29 of those with a fit inside 30% held-out error. Ranked by the fit, not by the predicted speed.
+
+| motor | held-out prop | top speed there | held-out error |
+| --- | --- | --- | --- |
+| T-Motor IT'S 2306.5 | Gemfan 5131 | 64.2 km/h | 0.6% |
+| T-Motor IT'S 2208 | Gemfan 5131 | 63.0 km/h | 0.7% |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | 51466 | 68.9 km/h | 1.6% |
+| VCI HOBBY Spark 2208 | Gemfan 51466 | 62.4 km/h | 1.8% |
+| VCI HOBBY VCI Spark 2207 Pro | Gemfan 51466 | 66.7 km/h | 2.2% |
+| Axisflying AF2207.5 | Gemfan 51366 V3 | 69.2 km/h | 2.3% |
+```
+
+At 60 km/h the motor choice starts to matter: 30 of the 51 groups get there at a 2.00 ratio and only
+29 of those are fits this package would use for a design decision. At 40 km/h it is 48 of 51, which
+is the honest answer to "which motor gets me to 40" - almost any of them does, and what separates the
+rows is how much of the answer to believe. The top of the table is also where the package is most
+comfortable: the two best fits are within 0.7% of their held-out propeller and within 1.2 km/h of
+each other.
+
+What the table cannot say is that a car with any of these motors reaches the speed. Every number in
+it is one group's own fitted model run through the same car - 11.1 V, 1.2 kg, a 30 A limit, 0.035 m
+wheels - so the rows differ only in the motor model and never in the bench it came from. The 30% bar
+that marks a row "not usable" is this repository's own choice and not a standard, the target and the
+ratio are one point rather than a range, and a group whose fit is good on one propeller can still be
+wrong on the propeller a real car uses. It also inherits every assumption in the simulation section:
+no rotor inertia, no pack sag, no thermal derating, all of which cost speed in a real car.
+
 ### How many digits of that are real
 
 The car numbers inherit whatever the fit does not know. The fit is linear in `(R, Ke, V0)`, so its
@@ -910,7 +950,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 84 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 86 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -985,9 +1025,10 @@ drivelab/thermal.py         continuous current and duty cycle from the measured 
 drivelab/sensitivity.py     the fit's standard errors pushed through the vehicle simulation
 drivelab/audit.py           which fitted groups are usable, and which bars say so
 drivelab/gearing.py         which gear ratios reach a target speed, and the fastest one
+drivelab/pick.py            which fitted motors reach a target at a given ratio, ranked by their fit
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
-drivelab/__main__.py        CLI: fit, sim, launch, v0, hold, hold-sag, gear, thermal, sensitivity, audit
+drivelab/__main__.py        CLI: fit, sim, launch, v0, hold, hold-sag, gear, pick, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
 tools/make_gif.py           rebuilds the gear-sweep animation from the same result files
