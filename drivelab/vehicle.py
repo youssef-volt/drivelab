@@ -452,6 +452,92 @@ def v0_markdown(rep):
     return "\n".join(lines) + "\n"
 
 
+#: unit-to-unit tolerance on the two numbers the fit returns, as a fraction. Assumed: a hobby
+#: outrunner's winding resistance and magnet strength vary between units, and no datasheet in this
+#: repository states by how much.
+SPREAD_R_PCT = 0.10
+SPREAD_KE_PCT = 0.03
+
+
+def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, **car):
+    """What unit-to-unit variation does to the car, as a distribution rather than a number.
+
+    `sensitivity` prices the fit's own standard error: how well the bench data pins R and Ke. This is
+    the other question, and it survives a perfect fit - two motors of the same model are not the same
+    motor. Winding resistance and magnet strength both vary between units, and the car's numbers are
+    functions of exactly those two.
+
+    R and Ke are drawn uniformly inside the stated tolerance (a bound, not a distribution: nobody
+    here measured the shape) and the car is simulated once per unit. The answer is the spread of the
+    top speed and of the 0-10 m/s time, plus how many units in a hundred miss the target speed
+    altogether, which is the number a buyer would care about and a point estimate cannot show.
+    """
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    rows = []
+    for _ in range(int(n)):
+        fr = 1.0 + rng.uniform(-r_pct, r_pct)
+        fk = 1.0 + rng.uniform(-ke_pct, ke_pct)
+        unit = {"Ke": motor["Ke"] * fk, "R_ohm": motor["R_ohm"] * fr}
+        res = simulate(unit, **car)
+        rows.append({"r_factor": fr, "ke_factor": fk,
+                     "top_kmh": res["simulated_top_speed_kmh"],
+                     "t10_s": res["simulated_0_to_target_s"]})
+    tops = sorted(r["top_kmh"] for r in rows)
+    times = sorted(r["t10_s"] for r in rows if r["t10_s"] is not None)
+
+    def pct(values, p):
+        if not values:
+            return None
+        k = min(len(values) - 1, max(0, int(round(p / 100.0 * (len(values) - 1)))))
+        return values[k]
+
+    nominal = simulate(motor, **car)
+    return {"units": int(n), "r_pct": r_pct, "ke_pct": ke_pct, "seed": int(seed),
+            "nominal_top_kmh": nominal["simulated_top_speed_kmh"],
+            "nominal_t10_s": nominal["simulated_0_to_target_s"],
+            "target_speed_mps": car.get("target_speed_mps", 10.0),
+            "top_kmh": {"p5": pct(tops, 5), "median": pct(tops, 50), "p95": pct(tops, 95),
+                        "min": tops[0] if tops else None, "max": tops[-1] if tops else None},
+            "t10_s": {"p5": pct(times, 5), "median": pct(times, 50), "p95": pct(times, 95),
+                      "min": times[0] if times else None, "max": times[-1] if times else None},
+            "miss_target": int(n) - len(times),
+            "rows": rows}
+
+
+def spread_markdown(rep):
+    top, t10 = rep["top_kmh"], rep["t10_s"]
+    lines = ["| what | p5 | median | p95 | nominal |", "| --- | --- | --- | --- | --- |",
+             "| top speed, km/h | %.2f | %.2f | %.2f | %.2f |" % (
+                 top["p5"], top["median"], top["p95"], rep["nominal_top_kmh"]),
+             "| 0-10 m/s, s | %s | %s | %s | %s |" % (
+                 "never" if t10["p5"] is None else "%.3f" % t10["p5"],
+                 "never" if t10["median"] is None else "%.3f" % t10["median"],
+                 "never" if t10["p95"] is None else "%.3f" % t10["p95"],
+                 "never" if rep["nominal_t10_s"] is None else "%.3f" % rep["nominal_t10_s"])]
+    lines.append("")
+    if rep["miss_target"] == 0:
+        tail = ("No unit in %d missed the target speed: at these tolerances the spread moves the "
+                "numbers without moving the verdict." % rep["units"])
+    elif rep["miss_target"] * 2 < rep["units"]:
+        tail = ("%d of %d units miss the target speed, so a few cars built to this design never reach "
+                "it - the tail of a distribution, which no point estimate shows."
+                % (rep["miss_target"], rep["units"]))
+    else:
+        tail = ("%d of %d units miss the target speed altogether, so most cars built to this design "
+                "never reach it, and the median unit's top speed is %.2f km/h."
+                % (rep["miss_target"], rep["units"], top["median"]))
+    lines.append(textwrap.fill(
+        "%.0f units, resistance within +/-%.0f%% and Ke within +/-%.0f%% of the fitted values, drawn "
+        "uniformly. The top speed spans %.2f to %.2f km/h (p5 to p95) around a nominal %.2f, and the "
+        "0-10 m/s time spans %s. " % (
+            rep["units"], 100.0 * rep["r_pct"], 100.0 * rep["ke_pct"], top["p5"], top["p95"],
+            rep["nominal_top_kmh"],
+            "no time at all" if t10["p5"] is None
+            else "%.3f to %.3f s" % (t10["p5"], t10["p95"])) + tail, width=92))
+    return "\n".join(lines)
+
+
 #: drive efficiencies to compare. One is the lossless controller every other number here uses.
 ESC_EFFICIENCIES = (1.0, 0.98, 0.95, 0.90, 0.85)
 

@@ -1240,6 +1240,28 @@ def test_the_readme_states_the_number_of_tests_it_actually_has():
     text = open(os.path.join(root, "README.md")).read()
     assert "every test_* function in the file runs, %d of them" % count in text, count
 
+def test_unit_spread_moves_the_numbers_inside_the_tolerance():
+    """Every unit is inside the stated tolerance, and the distribution brackets the nominal run."""
+    motor = {"Ke": 0.006, "R_ohm": 0.08}
+    rep = vehicle.spread(motor, n=40, seed=3, **dict(sensitivity.DEMO))
+    assert len(rep["rows"]) == 40
+    assert all(abs(r["r_factor"] - 1.0) <= rep["r_pct"] + 1e-12 for r in rep["rows"])
+    assert all(abs(r["ke_factor"] - 1.0) <= rep["ke_pct"] + 1e-12 for r in rep["rows"])
+    assert rep["top_kmh"]["p5"] <= rep["top_kmh"]["median"] <= rep["top_kmh"]["p95"]
+    assert rep["top_kmh"]["p5"] < rep["nominal_top_kmh"] < rep["top_kmh"]["p95"]
+    assert rep["miss_target"] + len([r for r in rep["rows"] if r["t10_s"] is not None]) == 40
+
+
+def test_the_readme_spread_table_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "drivelab", "spread", "--fit",
+                          "results/fit_results.json"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_esc_table_is_the_commands_own_output():
     import subprocess
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

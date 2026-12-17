@@ -424,6 +424,41 @@ This is one number standing in for a frequency- and current-dependent loss, and 
 quantity as `drivetrain_eff`, which is mechanical: motor shaft to road. Both default to their lossless
 values, so every other number in this README is unchanged.
 
+### What unit-to-unit variation does
+
+Everything above is one motor. A fitted R and Ke describe the unit on the bench, and the car's
+numbers are functions of exactly those two, so the question a buyer asks - will the one I get do
+this - is a distribution, not a point. `spread` draws units inside an assumed tolerance and simulates
+each one:
+
+```bash
+python3 -m drivelab spread --fit results/fit_results.json
+```
+
+```
+| what | p5 | median | p95 | nominal |
+| --- | --- | --- | --- | --- |
+| top speed, km/h | 36.93 | 37.74 | 38.68 | 37.83 |
+| 0-10 m/s, s | 1.308 | 1.344 | 1.426 | 1.342 |
+
+200 units, resistance within +/-10% and Ke within +/-3% of the fitted values, drawn
+uniformly. The top speed spans 36.93 to 38.68 km/h (p5 to p95) around a nominal 37.83, and
+the 0-10 m/s time spans 1.308 to 1.426 s. No unit in 200 missed the target speed: at these
+tolerances the spread moves the numbers without moving the verdict.
+```
+
+The tolerance is the assumption: 10% on the winding resistance and 3% on Ke, drawn uniformly, which
+is a bound rather than a distribution because nobody here measured the shape. Inside it the top speed
+spans 36.93 to 38.68 km/h and the 0-10 m/s time 1.308 to 1.426 s, and no unit in 200 misses the
+target.
+
+That is worth putting next to the other uncertainty in this repository, because the two are different
+in size and in kind. The fit's own standard error is worth about 4% of the top speed on the best motor
+and about 20% on a typical one (`sensitivity`), so the model's uncertainty about the motor is several
+times the motor's variation between units. The unit you buy is more predictable than the fit that
+describes it - which is the useful way round: more bench data would narrow the second number, and
+nothing here would narrow the first.
+
 ### Which assumption the answer actually leans on
 
 Every number in this section is produced by an assumption: rolling resistance, drag coefficient,
@@ -833,7 +868,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 80 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 82 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -867,7 +902,7 @@ Requires Python 3.10+, numpy and matplotlib.
   acts like 118 g on a 1.2 kg car and costs 9.8% of the 0-10 m/s time, and the top speed does not
   move at all. No datasheet here states a rotor inertia, so the table brackets the guess from 2.5% to
   19.6% instead of asserting one value.
-- **No production spread.** One motor's bench data says nothing about another unit of the same model.
+- **No measured production spread.** One motor's bench data says nothing about another unit of the same model, so `spread` draws units inside an assumed tolerance - 10% on R, 3% on Ke, uniform - and reports the distribution: top speed 36.93 to 38.68 km/h and 0-10 m/s 1.308 to 1.426 s at p5 to p95, with none of 200 units missing the target. The tolerance is the assumption, and the shape of the distribution inside it is not known.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top
   speed are what the assumptions produce, nothing more. `assumptions` prices them one at a time:
   the top speed moves 1.2% at most, the 0-10 m/s time moves 26% on the traction coefficient alone. `launch`

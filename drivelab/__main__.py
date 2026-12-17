@@ -65,6 +65,24 @@ def cmd_hold_sag(args):
     return rep
 
 
+def cmd_spread(args):
+    """What unit-to-unit variation in the motor does to the car."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
+           "mass_kg": args.mass, "current_limit_a": args.current,
+           "target_speed_mps": args.target, "t_end": 30.0}
+    rep = vehicle.spread(motor, n=args.units, seed=args.seed, r_pct=args.r_tol,
+                         ke_pct=args.ke_tol, **car)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.spread_markdown(rep))
+    return rep
+
+
 def cmd_esc_loss(args):
     """What the drive's own losses cost, and where in the run they cost it."""
     with open(args.fit) as fh:
@@ -455,6 +473,24 @@ def main():
     hs.add_argument("--grade", type=float, default=30.0)
     hs.add_argument("--json", action="store_true")
     hs.set_defaults(func=cmd_hold_sag)
+
+    sp = sub.add_parser("spread", help="what unit-to-unit variation in the motor does to the car")
+    sp.add_argument("--fit", default="results/fit_results.json")
+    sp.add_argument("--rank", type=int, default=0)
+    sp.add_argument("--battery", type=float, default=11.1)
+    sp.add_argument("--gear", type=float, default=6.0)
+    sp.add_argument("--wheel", type=float, default=0.035)
+    sp.add_argument("--mass", type=float, default=1.2)
+    sp.add_argument("--current", type=float, default=30.0)
+    sp.add_argument("--target", type=float, default=10.0)
+    sp.add_argument("--units", type=int, default=200)
+    sp.add_argument("--seed", type=int, default=0)
+    sp.add_argument("--r-tol", type=float, default=vehicle.SPREAD_R_PCT,
+                    help="unit-to-unit tolerance on resistance, as a fraction (assumed)")
+    sp.add_argument("--ke-tol", type=float, default=vehicle.SPREAD_KE_PCT,
+                    help="unit-to-unit tolerance on Ke, as a fraction (assumed)")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_spread)
 
     el = sub.add_parser("esc-loss", help="what the drive's own losses cost the car")
     el.add_argument("--fit", default="results/fit_results.json")
