@@ -1334,6 +1334,23 @@ def test_pick_ranks_by_the_fit_and_counts_what_reaches():
         "a row that reaches the target is listed after one that does not"
 
 
+def test_pick_uses_the_same_audit_verdict_as_the_demo_page():
+    # the command and the page used to disagree about which motors are usable: the command had a 30%
+    # held-out bar, the page had the audit's bars. This holds them to one verdict.
+    import json as _json
+    import os as _os
+    from drivelab import audit as _audit, pick
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    rows = _json.load(open(_os.path.join(root, "results", "fit_results.json")))["rows"]
+    rep = pick.pick(rows, 60.0, 2.0)
+    by_motor = {r["motor"]: r for r in rep["rows"]}
+    for row in rows:
+        g = _audit.group(row)
+        assert by_motor[row["motor"]]["usable"] == g["passes"], row["motor"]
+        assert sorted(by_motor[row["motor"]]["why_not"]) == sorted(list(g["fails"]) +
+                                                                   list(g["unmeasured"])), row["motor"]
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

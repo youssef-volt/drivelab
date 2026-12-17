@@ -13,9 +13,17 @@ model nobody should use for that motor says so.
 """
 import textwrap
 
-from . import gearing
+from . import audit as audit_mod, gearing
 
-#: the error above which a group is reported as not usable for a design decision, percent
+#: short names for the audit's bars, so the table's last column fits a page
+SHORT_BAR = {"plane residual": "residual", "one battery voltage": "voltage",
+             "Ke pinned to 10%": "Ke", "R pinned to 25%": "R",
+             "held-out prop agrees": "holdout"}
+
+#: the error above which a group is reported as not usable for a design decision, percent. Kept as a
+#: named number because it is the one the README quotes, but it is no longer the whole test: the
+#: audit's bars are what the demo page uses, and two surfaces of the same repository disagreeing
+#: about which motors are usable is worse than either bar on its own.
 USABLE_ERR_PCT = 30.0
 
 
@@ -26,10 +34,12 @@ def pick(rows, target_kmh, gear, **car):
         motor = {"Ke": row["Ke"], "R_ohm": row["R_mohm"] / 1000.0}
         speed = gearing._top(motor, gear, **car)
         err = row.get("err_speed_pct")
+        g = audit_mod.group(row)
         out.append({"motor": row["motor"], "held_out_prop": row.get("held_out_prop"),
                     "top_speed_kmh": float(speed), "reaches": bool(speed >= target_kmh),
                     "err_speed_pct": err,
-                    "usable": err is not None and err <= USABLE_ERR_PCT})
+                    "usable": bool(g["passes"]),
+                    "why_not": list(g["fails"]) + list(g["unmeasured"])})
     # reaching first, then the fit quality: a motor that reaches the target with a bad model is not
     # a better answer than one that reaches it with a good one
     out.sort(key=lambda r: (not r["reaches"], r["err_speed_pct"]
@@ -45,21 +55,21 @@ def to_markdown(rep, show=8):
     car = rep["car"]
     lines = [textwrap.fill(
         "%d of %d fitted groups reach %.0f km/h at a %.2f gear ratio, %.1f V, %.1f kg, %.0f A: %d of "
-        "those with a fit inside %.0f%% held-out error. Ranked by the fit, not by the predicted speed."
+        "those clear every bar in the audit. Ranked by the fit, not by the predicted speed."
         % (rep["n_reach"], rep["n_groups"], rep["target_kmh"], rep["gear"], car["battery_v"],
-           car["mass_kg"], car["current_limit_a"], rep["n_reach_usable"], USABLE_ERR_PCT),
+           car["mass_kg"], car["current_limit_a"], rep["n_reach_usable"]),
         width=100), "",
-             "| motor | held-out prop | top speed there | held-out error |",
+             "| motor | top speed there | held-out error | audit |",
              "| --- | --- | --- | --- |"]
     shown = 0
     for r in rep["rows"]:
         if not r["reaches"] or shown >= show:
             break
         err = "%.1f%%" % r["err_speed_pct"] if r["err_speed_pct"] is not None else "-"
-        if not r["usable"]:
-            err += " (not usable)"
-        lines.append("| %s | %s | %.1f km/h | %s |"
-                     % (r["motor"], r["held_out_prop"] or "-", r["top_speed_kmh"], err))
+        verdict = ("ok" if r["usable"]
+                   else "fails " + ", ".join(SHORT_BAR.get(b, b) for b in r["why_not"]))
+        lines.append("| %s | %.1f km/h | %s | %s |"
+                     % (r["motor"], r["top_speed_kmh"], err, verdict))
         shown += 1
     if shown == 0:
         lines.append("| none | - | - | - |")

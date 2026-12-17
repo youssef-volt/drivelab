@@ -241,32 +241,39 @@ python3 -m drivelab pick --target 60 --gear 2.0
 ```
 
 ```
-30 of 51 fitted groups reach 60 km/h at a 2.00 gear ratio, 11.1 V, 1.2 kg, 30 A: 29 of those with a
-fit inside 30% held-out error. Ranked by the fit, not by the predicted speed.
+30 of 51 fitted groups reach 60 km/h at a 2.00 gear ratio, 11.1 V, 1.2 kg, 30 A: 2 of those clear
+every bar in the audit. Ranked by the fit, not by the predicted speed.
 
-| motor | held-out prop | top speed there | held-out error |
+| motor | top speed there | held-out error | audit |
 | --- | --- | --- | --- |
-| T-Motor IT'S 2306.5 | Gemfan 5131 | 64.2 km/h | 0.6% |
-| T-Motor IT'S 2208 | Gemfan 5131 | 63.0 km/h | 0.7% |
-| CNHL SpeedyPizza AxisFlying Diavola 2207 | 51466 | 68.9 km/h | 1.6% |
-| VCI HOBBY Spark 2208 | Gemfan 51466 | 62.4 km/h | 1.8% |
-| VCI HOBBY VCI Spark 2207 Pro | Gemfan 51466 | 66.7 km/h | 2.2% |
-| Axisflying AF2207.5 | Gemfan 51366 V3 | 69.2 km/h | 2.3% |
+| T-Motor IT'S 2306.5 | 64.2 km/h | 0.6% | ok |
+| T-Motor IT'S 2208 | 63.0 km/h | 0.7% | ok |
+| CNHL SpeedyPizza AxisFlying Diavola 2207 | 68.9 km/h | 1.6% | fails residual, Ke, R |
+| VCI HOBBY Spark 2208 | 62.4 km/h | 1.8% | fails residual, voltage, R |
+| VCI HOBBY VCI Spark 2207 Pro | 66.7 km/h | 2.2% | fails residual, R |
+| Axisflying AF2207.5 | 69.2 km/h | 2.3% | fails residual, R |
+| T-Motor F60 2207.5 Pro V-LV | 69.8 km/h | 2.7% | fails residual |
+| Axisflying AE V2 2306.5 | 69.6 km/h | 3.0% | fails residual, Ke, R |
 ```
 
-At 60 km/h the motor choice starts to matter: 30 of the 51 groups get there at a 2.00 ratio and only
-29 of those are fits this package would use for a design decision. At 40 km/h it is 48 of 51, which
-is the honest answer to "which motor gets me to 40" - almost any of them does, and what separates the
-rows is how much of the answer to believe. The top of the table is also where the package is most
-comfortable: the two best fits are within 0.7% of their held-out propeller and within 1.2 km/h of
-each other.
+At 60 km/h the motor choice starts to matter: 30 of the 51 groups get there at a 2.00 ratio, and two
+of those clear every bar in the audit. That is the honest answer to "which motor gets me to 60" -
+two, and they are the two the top of the table already had. At 40 km/h it is 48 of 51 reaching it,
+which says the speed is not what separates these motors at all: what separates them is how much of
+the answer to believe, and the last column is where that judgement sits.
+
+The audit column is not a second opinion. The demo page already carries the audit's verdict for every
+motor, and this table used to carry a 30% held-out bar instead, so the command and the page disagreed
+about which motors were usable. They use the same bars now, which is why the count fell from 29 to 2:
+a fit inside 30% on its held-out propeller can still fail on its plane residual or on a resistance the
+fit pins to worse than 25%.
 
 What the table cannot say is that a car with any of these motors reaches the speed. Every number in
 it is one group's own fitted model run through the same car - 11.1 V, 1.2 kg, a 30 A limit, 0.035 m
-wheels - so the rows differ only in the motor model and never in the bench it came from. The 30% bar
-that marks a row "not usable" is this repository's own choice and not a standard, the target and the
-ratio are one point rather than a range, and a group whose fit is good on one propeller can still be
-wrong on the propeller a real car uses. It also inherits every assumption in the simulation section:
+wheels - so the rows differ only in the motor model and never in the bench it came from. The audit
+bars are this repository's own choices and not a standard, the target and the ratio are one point
+rather than a range, and a group whose fit is good on one propeller can still be wrong on the
+propeller a real car uses. It also inherits every assumption in the simulation section:
 no rotor inertia, no pack sag, no thermal derating, all of which cost speed in a real car.
 
 ### How many digits of that are real
@@ -951,7 +958,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 86 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 87 of them
 python3 tests/test_drivelab.py
 ```
 
