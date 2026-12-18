@@ -1538,6 +1538,46 @@ def test_the_readme_switch_table_is_the_commands_own_output():
     assert out in readme, "the switch table in the README is not what the command prints"
 
 
+def test_the_limits_do_not_call_dead_time_missing():
+    """The Limits went stale once already: the dead interval got a model and Limits kept saying no."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    flat = " ".join(text.split())
+    start = text.index("## Limits")
+    nxt = text.find("\n## ", start + 3)
+    limits = " ".join((text[start:] if nxt < 0 else text[start:nxt]).split())
+    assert "--esc-dead-time" in limits, "Limits should name the dead-time model that exists"
+    for stale in ("dead time and the diode drop are not modelled",
+                  "Dead time and the diode's forward drop are still missing",
+                  "nothing here models dead-time conduction separately"):
+        assert stale not in flat, stale
+
+
+def test_every_flag_the_limits_name_exists_in_the_cli():
+    """A Limits section that prices an option the parser does not have is a claim about nothing."""
+    import re
+    from drivelab import __main__ as cli
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    start = text.index("## Limits")
+    nxt = text.find("\n## ", start + 3)
+    limits = text[start:] if nxt < 0 else text[start:nxt]
+    named = sorted(set(re.findall(r"--[a-z0-9][a-z0-9-]+", limits)))
+    parser = cli.build_parser()
+    known = set()
+    for action in parser._actions:
+        for sub in getattr(action, "choices", {}) or {}:
+            pass
+    for action in parser._actions:
+        known.update(action.option_strings)
+    for name, sub in parser._subparsers._group_actions[0].choices.items():
+        for action in sub._actions:
+            known.update(action.option_strings)
+    missing = [f for f in named if f not in known]
+    assert named, "no flags found in the Limits section"
+    assert not missing, "Limits names flags the CLI does not have: %s" % missing
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

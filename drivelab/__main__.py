@@ -471,7 +471,8 @@ def cmd_thermal(args):
     return table
 
 
-def main():
+def build_parser():
+    """The whole CLI, in one place, so a test can check the flags the README names exist."""
     p = argparse.ArgumentParser(prog="drivelab")
     sub = p.add_subparsers(dest="cmd", required=True)
     sn = sub.add_parser("sensitivity", help="how far the fit's own error moves the car numbers")
@@ -727,7 +728,11 @@ def main():
     t.add_argument("--peak", type=float, default=None, help="peak current to compute a duty cycle for")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_thermal)
-    args = p.parse_args()
+    return p
+
+
+def main():
+    args = build_parser().parse_args()
     args.func(args)
 
 

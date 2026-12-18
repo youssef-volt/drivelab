@@ -557,7 +557,8 @@ hard-switched bridge with no output capacitance and no reverse recovery, so a re
 loses more than this says; the constant is three legs at one edge time each, and a bridge whose two
 devices per leg both switch hard can be up to twice it; 60 ns is assumed, not read from a datasheet,
 and a slow gate drive would double it; and the frequency is the drive's own, not a choice this model
-makes. Dead time and the diode's forward drop are still missing, and at 3.6 A the drop of a real
+makes. The dead interval is priced separately below, and it is a fraction of the device drop rather
+than a rival to it; the device drop itself is assumed constant, and at 3.6 A the drop of a real
 device is not obviously small against the 0.11 W of conduction there.
 
 
@@ -606,8 +607,9 @@ device's drop moves with current and temperature (a diode's logarithmically, an 
 hundred millivolts over its rated range), so a constant is a straight line through a curve. The drop
 is also charged on every amp the motor draws, while a real bridge charges it on the conducting device
 only and spends part of the period with the current in the body diode instead, where the drop is
-larger; and nothing here models dead-time conduction separately, so the diode's own share is
-somewhere inside this constant rather than beside it.
+larger; and the dead interval's own conduction is priced as its own row (`--esc-dead-time`), which
+is how much of this constant could be dead time rather than conduction - 28 mV of the 700 mV at
+1 us and 20 kHz.
 Everything above is one motor. A fitted R and Ke describe the unit on the bench, and the car's
 numbers are functions of exactly those two, so the question a buyer asks - will the one I get do
 this - is a distribution, not a point. `spread` draws units inside an assumed tolerance and simulates
@@ -1167,7 +1169,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 100 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 102 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1180,7 +1182,11 @@ Requires Python 3.10+, numpy and matplotlib.
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--esc-efficiency`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither has a duty dependence, and dead time and the diode drop are not modelled. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither has a duty dependence. The dead interval has a model of its own
+  (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
+  period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
+  `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
+  curve, reverse recovery is not modelled, and the device drop itself is still assumed. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
 - **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high
