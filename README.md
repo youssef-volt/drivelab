@@ -367,6 +367,22 @@ python3 -m drivelab hold --mass 6 --grades 0 10 20 30 40
 Holding still is a steady state, so this is arithmetic rather than a simulation: the wheels supply the along-slope weight plus rolling resistance, and the current is that torque over Ke. On the flat it takes 1.31 A; at 40% it takes 25.48 A, 85% of the 30 A limit, against a continuous rating of 14.69 A. That is above the rating, so it holds the hill for 10 s before the winding reaches its limit and then has to let go: a drive sized to hold the car still is sized by the continuous rating, not by the current limit.
 ```
 
+```
+| Rth (K/W) | Cth 4 J/K | Cth 8 J/K | Cth 16 J/K |
+| ---: | ---: | ---: | ---: |
+| 1 | forever | forever | forever |
+| 2 | 11 s | 21 s | 43 s |
+| 4 | 7 s | 15 s | 29 s |
+```
+
+That 21 s is one cell of a nine-cell table, and the two numbers that fill it are the winding's
+thermal path - 2 K/W to ambient and 8 J/K of capacity - neither of which is measured here. Doubling
+the capacity doubles the time, because the hold time is `Rth Cth ln(1 - dT_lim / rise)` and the
+capacity enters it linearly; halving the resistance to 1 K/W takes the winding below its limit
+altogether and the answer becomes "forever", because the rise is `P Rth` and at 1 K/W it never
+reaches 120 C. So the honest reading of the table above is that the drive holds 30% for somewhere
+between seven seconds and ever, depending on a thermal path nobody here has measured.
+
 The 1.2 kg car holds a 40% grade on 5.10 A and never thinks about it. The 6 kg car is the case worth
 reading: it holds 20% indefinitely at 14.10 A, and 30% only for 21 seconds, because 20.03 A is above
 the winding's 14.69 A rating even though it is well inside the 30 A current limit. A drivetrain sized
@@ -1171,7 +1187,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 110 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 111 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1284,7 +1300,8 @@ material number for NdFeB, and the motors in this dataset are not characterised 
   pack, ten times a realistic pack, so the thermal limit is the one that binds here.
 - **Holding still is arithmetic, on an assumed thermal path.** `hold` reports the current a grade
   takes and how long the winding lasts at it, from the same 2 K/W and 8 J/K nobody measured here, so
-  the 21 s at 30% on the 6 kg car is a model output and not a brake's rating. It is also a steady
+  the 21 s at 30% on the 6 kg car is a model output and not a brake's rating - and the section above
+  sweeps both constants, which puts the same hold anywhere from 7 s to forever. It is also a steady
   state: no controller, no holding strategy, and a real drive would use the brake for this.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
   and the wheels have no inertia unless you ask for it: every number above is the case where they

@@ -292,7 +292,9 @@ def cmd_hold(args):
              "vmax": args.battery / 3 ** 0.5}
     out = [vehicle.hold(motor, battery_v=args.battery, gear_ratio=args.gear,
                         wheel_radius_m=args.wheel, mass_kg=args.mass, grade_pct=g,
-                        current_limit_a=args.current) for g in args.grades]
+                        current_limit_a=args.current,
+                        thermal={"rth_k_per_w": args.rth, "cth_j_per_k": args.cth})
+           for g in args.grades]
     if args.json:
         print(json.dumps(out, indent=1))
         return out
@@ -623,6 +625,11 @@ def build_parser():
     hd.add_argument("--mass", type=float, default=6.0)
     hd.add_argument("--current", type=float, default=30.0)
     hd.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
+    hd.add_argument("--rth", type=float, default=2.0,
+                    help="winding-to-ambient thermal resistance, K/W - assumed, and the hold time "
+                         "is a function of it")
+    hd.add_argument("--cth", type=float, default=8.0,
+                    help="winding thermal capacity, J/K - assumed, and the hold time is a function of it")
     hd.add_argument("--json", action="store_true")
     hd.set_defaults(func=cmd_hold)
 

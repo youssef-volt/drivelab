@@ -1094,6 +1094,32 @@ def test_the_readme_carries_the_inertia_table_verbatim():
     assert md in text
 
 
+def test_the_hold_time_is_a_function_of_a_thermal_path_nobody_measured():
+    """The 21 s is one cell of a nine-cell table, and the two constants are assumptions."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    grid = {}
+    for rth in (1.0, 2.0, 4.0):
+        for cth in (4.0, 8.0, 16.0):
+            rep = vehicle.hold(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                               mass_kg=6.0, grade_pct=30.0,
+                               thermal={"rth_k_per_w": rth, "cth_j_per_k": cth})
+            grid[(rth, cth)] = rep["hold_time_s"]
+    # the capacity enters the closed form linearly, so doubling it doubles the time
+    assert abs(grid[(2.0, 8.0)] - 21.0) < 1.0, grid[(2.0, 8.0)]
+    assert abs(grid[(2.0, 16.0)] / grid[(2.0, 8.0)] - 2.0) < 0.05
+    # and a good enough path never reaches the limit at all
+    assert grid[(1.0, 4.0)] is None and grid[(1.0, 16.0)] is None
+    # the README has to carry the whole table, not the one cell
+    text = open(os.path.join(root, "README.md")).read()
+    for line in ("| 1 | forever | forever | forever |",
+                 "| 2 | 11 s | 21 s | 43 s |",
+                 "| 4 | 7 s | 15 s | 29 s |"):
+        assert line in text, line
+
+
 def test_holding_still_is_sized_by_the_continuous_rating():
     """A car that can hold a hill on the current limit can still cook its winding doing it."""
     import json
