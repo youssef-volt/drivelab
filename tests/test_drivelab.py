@@ -1578,6 +1578,56 @@ def test_every_flag_the_limits_name_exists_in_the_cli():
     assert not missing, "Limits names flags the CLI does not have: %s" % missing
 
 
+def test_the_thermal_chain_settles_at_the_total_resistance_whatever_the_split():
+    """Where the capacity sits cannot move the steady temperature: only the total resistance can."""
+    rep = thermal.chain_sweep(0.060, 30.0)
+    rows = rep["rows"]
+    assert len(rows) == 3
+    settles = [r["t_wind_c"] for r in rows]
+    assert max(settles) - min(settles) < 0.05, settles
+    for r in rows:
+        assert abs(r["rise_k"] - r["predicted_rise_k"]) < 0.05 * r["predicted_rise_k"], r
+        assert abs(r["predicted_rise_k"] - r["p_loss_w"] * r["total_rth_k_per_w"]) < 1e-9, r
+
+
+def test_where_the_capacity_sits_is_worth_a_factor_in_when():
+    """Same totals, same loss, and the time to the limit spans more than a factor of two."""
+    rep = thermal.chain_sweep(0.060, 30.0)
+    by = {r["split"]: r for r in rep["rows"]}
+    assert by["mount"]["t_limit_s"] < by["even"]["t_limit_s"] < by["winding"]["t_limit_s"]
+    assert by["winding"]["t_limit_s"] / by["mount"]["t_limit_s"] > 2.0
+    # the one lump at the same capacity is the winding-heavy chain to a few percent, and the
+    # repository's default capacity answers six times faster than any of them
+    lump = next(r for r in rep["lumps"] if r["total_cth_j_per_k"] == 48.0)
+    assert abs(lump["t_limit_s"] - by["winding"]["t_limit_s"]) / by["winding"]["t_limit_s"] < 0.05
+    default = next(r for r in rep["lumps"] if r["total_cth_j_per_k"] < 10.0)
+    assert by["mount"]["t_limit_s"] / default["t_limit_s"] > 2.0
+
+
+def test_the_chain_matches_the_one_lump_when_the_capacity_is_all_at_the_winding():
+    """A three-node chain with no capacity anywhere else has to reproduce the closed form."""
+    R, p = 0.060, 30.0
+    config = {"rth_winding_to_case_k_per_w": 2.0, "rth_case_to_mount_k_per_w": 1.0e-3,
+              "rth_mount_to_amb_k_per_w": 1.0e-3, "cth_winding_j_per_k": 48.0,
+              "cth_case_j_per_k": 0.5, "cth_mount_j_per_k": 0.5}
+    rep = thermal.chain_run(p * p * R, config, t_end_s=600.0, dt_s=0.01)
+    tau = 2.0 * 49.0
+    steady = p * p * R * 2.0
+    closed = -tau * math.log(1.0 - (thermal.DEFAULT_T_MAX_C - thermal.DEFAULT_T_AMB_C) / steady)
+    assert abs(rep["t_limit_s"] - closed) / closed < 0.05, (rep["t_limit_s"], closed)
+
+
+def test_the_readme_quotes_the_chain_table_it_measured():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    assert thermal.chain_markdown(thermal.chain_sweep(0.060, 30.0)) in text
+    flat = " ".join(text.split())
+    rep = thermal.chain_sweep(0.060, 30.0)
+    by = {r["split"]: r for r in rep["rows"]}
+    assert "%.1f s" % by["mount"]["t_limit_s"] in flat
+    assert "%.1f s" % by["winding"]["t_limit_s"] in flat
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

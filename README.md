@@ -1169,13 +1169,54 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 102 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 106 of them
 python3 tests/test_drivelab.py
 ```
 
 Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3c itself, which is why they are not in step 4, and step 3d writes to `/tmp` so the foldback run does not overwrite them: the committed artifact is the plain thermal run at `--t-end 120`, and a test re-runs it and compares the numbers.
 
 Requires Python 3.10+, numpy and matplotlib.
+
+## Where the thermal capacity sits, which is worth more than the resistance split
+
+The Limits say the thermal path is a chain this repository does not have: a winding-to-case split and
+a case capacity, both assumed, and no mount at all. `thermal.three_node_advance` puts the mount in -
+winding to case to mount to ambient, each with its own capacity - and `thermal-chain` asks the two
+questions the two-node model already answered for the case, at a *fixed* total resistance of 2 K/W and
+a *fixed* total capacity of 48 J/K, so only the placement changes. The loss is the 30 A, 6 kg hold on
+this winding, 54 W.
+
+```bash
+python3 -m drivelab thermal-chain
+```
+```
+| capacity in | total R (K/W) | total C (J/K) | loss | time to 120 C | winding settles | predicted rise |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| winding | 2.0 | 48.0 | 54.0 W | 198.3 s | 133.0 C | 108.0 K |
+| even | 2.0 | 48.0 | 54.0 W | 127.7 s | 133.0 C | 108.0 K |
+| mount | 2.0 | 48.0 | 54.0 W | 74.5 s | 133.0 C | 108.0 K |
+| one lump, same capacity | 2.0 | 48.0 | 54.0 W | 203.2 s | 133.0 C | 108.0 K |
+| one lump, default 8 J/K | 2.0 | 8.0 | 54.0 W | 33.9 s | 133.0 C | 108.0 K |
+```
+
+The settling column is the same number five times, and that is the first result: a chain in series
+carries the same heat at every node at steady state, so the winding settles at the loss times the
+*total* resistance - 108 K above ambient - whatever the split and whether or not there is a mount. The
+time column is where the placement shows: 74.5 s with the mass at the mount against 198.3 s with it in
+the winding, a factor of 2.7 at identical totals.
+
+Two more things the table says. The one-lump model at the same 48 J/K reads 203.2 s, within 2.5% of
+the winding-heavy chain - so adding nodes buys nothing while the mass is near the winding, and the
+chain is only worth its extra state when the mass is away from it, which is 2.7 times in the other
+direction. And the default 8 J/K lump this repository's tables use is 33.9 s: six times faster than
+any chain that carries the real 48 J/K. That is the assumption the Limits flag, priced: the capacity
+in the path is worth a factor of six in the answer, and where it sits is worth another factor of 2.7
+on top of it.
+
+What this does not do is measure any of it. All three resistances and all three capacities are still
+assumptions; what the section adds is which of them the answer is sensitive to, and in which
+direction - the total capacity for *when*, the total resistance for *where*, and the placement for
+another factor on the time.
 
 ## Limits
 
@@ -1214,12 +1255,15 @@ Requires Python 3.10+, numpy and matplotlib.
   splits that time: at the default coefficient the cap holds for 1.160 s of the 1.342 s to 10 m/s,
   and it lets go at 33.16 km/h. The coefficient is still a guess nobody measured here.
 - **The car numbers inherit the fit's uncertainty.** `Ke` is pinned to 1.1% for the best group and 9.0% at the median, so the top speed is worth about 4% on the best motor and about 20% on a typical one; `python3 -m drivelab sensitivity --rank N` prints the envelope for any group.
-- **The thermal path is assumed.** The continuous-current table and the `--thermal` simulation use
-  the measured resistance but a thermal resistance and capacitance nobody measured here (2 K/W,
-  8 J/K by default), so the winding temperature is a model output, not a reading. It is one
-  lump by default and two nodes when you ask for them (`--rth-wc`, `--cth-case`), not a
-  winding-to-case-to-mount chain: the split between the two resistances, the case's capacity and
-  the total are all assumptions. The second node moves when the limit arrives (48.6 s on one lump,
+- **The thermal path is assumed, and the section above says which assumption matters.** The
+  continuous-current table and the `--thermal` simulation use the measured resistance but a thermal
+  resistance and capacitance nobody measured here (2 K/W, 8 J/K by default), so the winding
+  temperature is a model output, not a reading. It is one lump by default and two nodes when you ask
+  for them (`--rth-wc`, `--cth-case`), and `thermal-chain` adds the mount (`three_node_advance`):
+  at fixed totals the settling temperature is the loss times the total resistance whatever the
+  placement, the time to the limit spans 74.5 to 203.2 s with where the capacity sits, and the
+  default 8 J/K lump answers in 33.9 s - six times faster than a chain carrying the 48 J/K this
+  table assumes. The resistances and capacities themselves are still nobody's measurement. The second node moves when the limit arrives (48.6 s on one lump,
   205.6 s with a 40 J/K case on the same run), not where the winding settles (130.7 C either way).
   The simulation reports when the winding passes the
   limit, and with `--foldback` it derates to the continuous rating there. That derating has a

@@ -106,6 +106,125 @@ def two_node_advance(t_wind_c, t_case_c, p_loss_w, dt_s, *, rth_case_to_amb_k_pe
     return t_wind_c, t_case_c
 
 
+#: a mount node beyond the case: the third link in the chain the Limits say is not there
+DEFAULT_RTH_CM_K_PER_W = 0.0
+DEFAULT_CTH_MOUNT_J_PER_K = 0.0
+
+
+def three_node_advance(t_wind_c, t_case_c, t_mount_c, p_loss_w, dt_s, *,
+                       rth_winding_to_case_k_per_w, rth_case_to_mount_k_per_w,
+                       rth_mount_to_amb_k_per_w, cth_winding_j_per_k, cth_case_j_per_k,
+                       cth_mount_j_per_k, t_amb_c):
+    """Advance winding, case and mount by dt_s, the same explicit step the two-node model uses.
+
+    Winding to case to mount to ambient, each with its own capacity. The step is subdivided against
+    the fastest rate in the chain, so a tight coupling does not ring.
+    """
+    rate = (1.0 / (rth_winding_to_case_k_per_w * cth_winding_j_per_k)
+            + 1.0 / (rth_winding_to_case_k_per_w * cth_case_j_per_k)
+            + 1.0 / (rth_case_to_mount_k_per_w * cth_case_j_per_k)
+            + 1.0 / (rth_case_to_mount_k_per_w * cth_mount_j_per_k)
+            + 1.0 / (rth_mount_to_amb_k_per_w * cth_mount_j_per_k))
+    n = max(1, min(20000, int(math.ceil(dt_s * rate / 0.2))))
+    h = dt_s / n
+    for _ in range(n):
+        q_wc = (t_wind_c - t_case_c) / rth_winding_to_case_k_per_w
+        q_cm = (t_case_c - t_mount_c) / rth_case_to_mount_k_per_w
+        q_ma = (t_mount_c - t_amb_c) / rth_mount_to_amb_k_per_w
+        t_wind_c += (p_loss_w - q_wc) / cth_winding_j_per_k * h
+        t_case_c += (q_wc - q_cm) / cth_case_j_per_k * h
+        t_mount_c += (q_cm - q_ma) / cth_mount_j_per_k * h
+    return t_wind_c, t_case_c, t_mount_c
+
+
+def chain_run(p_loss_w, config, t_end_s=1200.0, dt_s=0.05, t_amb_c=DEFAULT_T_AMB_C,
+              t_max_c=DEFAULT_T_MAX_C):
+    """Run a chain to steady state and report when the winding passes the limit, and where it settles.
+
+    ``config`` is a dict of the three resistances and the three capacities. The time is the first
+    time the winding reaches ``t_max_c``; the steady temperature is the winding's value at the end,
+    which for a chain in series is set by the total resistance and not by the split.
+    """
+    t_w = t_c = t_m = t_amb_c
+    t_limit = None
+    t = 0.0
+    while t < t_end_s:
+        t_w, t_c, t_m = three_node_advance(
+            t_w, t_c, t_m, p_loss_w, dt_s,
+            rth_winding_to_case_k_per_w=config["rth_winding_to_case_k_per_w"],
+            rth_case_to_mount_k_per_w=config["rth_case_to_mount_k_per_w"],
+            rth_mount_to_amb_k_per_w=config["rth_mount_to_amb_k_per_w"],
+            cth_winding_j_per_k=config["cth_winding_j_per_k"],
+            cth_case_j_per_k=config["cth_case_j_per_k"],
+            cth_mount_j_per_k=config["cth_mount_j_per_k"], t_amb_c=t_amb_c)
+        t += dt_s
+        if t_limit is None and t_w >= t_max_c:
+            t_limit = t
+    return {"t_limit_s": t_limit, "t_wind_c": t_w, "t_case_c": t_c, "t_mount_c": t_m,
+            "rise_k": t_w - t_amb_c}
+
+
+#: the three chains the sweep compares: the same total resistance and the same total capacity,
+#: with the capacity in a different place each time
+CHAIN_SPLITS = (
+    ("winding", {"rth_winding_to_case_k_per_w": 0.5, "rth_case_to_mount_k_per_w": 0.5,
+                 "rth_mount_to_amb_k_per_w": 1.0, "cth_winding_j_per_k": 46.0,
+                 "cth_case_j_per_k": 1.0, "cth_mount_j_per_k": 1.0}),
+    ("even", {"rth_winding_to_case_k_per_w": 0.5, "rth_case_to_mount_k_per_w": 0.5,
+              "rth_mount_to_amb_k_per_w": 1.0, "cth_winding_j_per_k": 16.0,
+              "cth_case_j_per_k": 16.0, "cth_mount_j_per_k": 16.0}),
+    ("mount", {"rth_winding_to_case_k_per_w": 0.5, "rth_case_to_mount_k_per_w": 0.5,
+               "rth_mount_to_amb_k_per_w": 1.0, "cth_winding_j_per_k": 2.0,
+               "cth_case_j_per_k": 2.0, "cth_mount_j_per_k": 44.0}),
+)
+
+
+def chain_sweep(R_ohm, current_a, t_end_s=1200.0, dt_s=0.05):
+    """Where the capacity sits, at a fixed total resistance and a fixed total capacity.
+
+    The Limits say the thermal path is a chain this repository does not have: a winding-to-case split
+    and a case capacity, both assumed, and no mount. This puts a mount in and asks the two questions
+    the two-node model already answered for the case - does the extra node move *when* the limit
+    arrives, and does it move *where* the winding settles.
+    """
+    p_loss = current_a * current_a * R_ohm
+    rows = []
+    for name, config in CHAIN_SPLITS:
+        rep = chain_run(p_loss, config, t_end_s=t_end_s, dt_s=dt_s)
+        total_rth = (config["rth_winding_to_case_k_per_w"] + config["rth_case_to_mount_k_per_w"]
+                     + config["rth_mount_to_amb_k_per_w"])
+        total_cth = (config["cth_winding_j_per_k"] + config["cth_case_j_per_k"]
+                     + config["cth_mount_j_per_k"])
+        rows.append({"split": name, "p_loss_w": p_loss, "total_rth_k_per_w": total_rth,
+                     "total_cth_j_per_k": total_cth, **rep,
+                     "predicted_rise_k": p_loss * total_rth})
+    # the one-lump answer at the same total capacity and at this repository's default, from the
+    # closed form rather than from the integrator: the chain is what the question is about
+    lumps = []
+    for label, cth in (("one lump, same capacity", 48.0),
+                       ("one lump, default 8 J/K", DEFAULT_CTH_J_PER_K)):
+        tau = DEFAULT_RTH_K_PER_W * cth
+        steady = p_loss * DEFAULT_RTH_K_PER_W
+        need = DEFAULT_T_MAX_C - DEFAULT_T_AMB_C
+        lumps.append({"split": label, "total_rth_k_per_w": DEFAULT_RTH_K_PER_W,
+                      "total_cth_j_per_k": cth, "p_loss_w": p_loss,
+                      "t_limit_s": (-tau * math.log(1.0 - need / steady)) if steady > need else None,
+                      "t_wind_c": DEFAULT_T_AMB_C + steady, "rise_k": steady,
+                      "predicted_rise_k": steady})
+    return {"rows": rows, "lumps": lumps}
+
+
+def chain_markdown(rep) -> str:
+    out = ["| capacity in | total R (K/W) | total C (J/K) | loss | time to 120 C | winding settles | predicted rise |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in [*rep["rows"], *rep["lumps"]]:
+        out.append("| %s | %.1f | %.1f | %.1f W | %s | %.1f C | %.1f K |" % (
+            r["split"], r["total_rth_k_per_w"], r["total_cth_j_per_k"], r["p_loss_w"],
+            "-" if r["t_limit_s"] is None else "%.1f s" % r["t_limit_s"],
+            r["t_wind_c"], r["predicted_rise_k"]))
+    return "\n".join(out)
+
+
 def table(rows, rth_k_per_w=DEFAULT_RTH_K_PER_W, t_amb_c=DEFAULT_T_AMB_C,
           t_max_c=DEFAULT_T_MAX_C, top=8, peak_a=None):
     """Continuous current for the best-fitting motors, with the duty cycle for a given peak."""

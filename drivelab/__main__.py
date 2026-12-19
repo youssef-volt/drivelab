@@ -183,6 +183,30 @@ def cmd_launch(args):
     return out
 
 
+def cmd_thermal_chain(args):
+    """Where the thermal capacity sits, at a fixed total resistance and capacity."""
+    rep = thermal.chain_sweep(args.r_mohm / 1000.0, args.current)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(thermal.chain_markdown(rep))
+    print("")
+    rows = rep["rows"]
+    fast = min(rows, key=lambda r: r["t_limit_s"] or 1e9)
+    slow = max(rows, key=lambda r: r["t_limit_s"] or -1.0)
+    print("At the same total resistance and the same total capacity, where that capacity sits is "
+          "worth %.1f times in when the winding reaches the limit - %.1f s with it at the mount "
+          "against %.1f s with it in the winding - and nothing at all in where it settles: every row "
+          "reads %.1f C, which is the loss times the total resistance and nothing else."
+          % ((slow["t_limit_s"] or 0.0) / (fast["t_limit_s"] or 1.0), fast["t_limit_s"],
+             slow["t_limit_s"], rows[0]["t_wind_c"]))
+    lump = next(r for r in rep["lumps"] if abs(r["total_cth_j_per_k"] - 48.0) < 1e-9)
+    print("The one-lump model at that capacity is within %.1f%% of the winding-heavy chain, so the "
+          "chain buys nothing while the mass is near the winding - it is worth it when the mass is "
+          "away from it." % (100.0 * abs(lump["t_limit_s"] - rows[0]["t_limit_s"]) / rows[0]["t_limit_s"]))
+    return rep
+
+
 def cmd_hold(args):
     """What it takes to hold the car still on a grade, and for how long."""
     with open(args.fit) as fh:
@@ -527,6 +551,12 @@ def build_parser():
     hd.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
     hd.add_argument("--json", action="store_true")
     hd.set_defaults(func=cmd_hold)
+
+    tc = sub.add_parser("thermal-chain", help="where the thermal capacity sits, at fixed totals")
+    tc.add_argument("--r-mohm", type=float, default=60.0, help="winding resistance, mOhm")
+    tc.add_argument("--current", type=float, default=30.0, help="current held, A")
+    tc.add_argument("--json", action="store_true")
+    tc.set_defaults(func=cmd_thermal_chain)
 
     hs = sub.add_parser("hold-sag", help="how much pack resistance breaks the hold on a grade")
     hs.add_argument("--fit", default="results/fit_results.json")
