@@ -1254,7 +1254,6 @@ drivelab/report.py          report generation, held-out predictions
 drivelab/__main__.py        CLI: fit, sim, launch, v0, hold, hold-sag, gear, pick, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
-tools/make_gif.py           rebuilds the gear-sweep animation from the same result files
 tools/grade_sweep.py        the two grade tables: speed and winding temperature up a climb
 tools/build_demo.py         generates the static demo page from the result files
 tools/make_screenshot.py    re-captures results/demo_screenshot.png from the demo page
