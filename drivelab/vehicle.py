@@ -1065,3 +1065,57 @@ def hold_markdown(rows):
                 "the continuous rating, not by the current limit." % steep["hold_time_s"])
     lines.append(head + tail)
     return "\n".join(lines)
+
+
+#: an NdFeB magnet loses about 0.11% of its remanence per kelvin above 25 C, and the motor constant
+#: Ke with it. The resistance's own rise is in `thermal`; this is the other half of a hot motor, and
+#: it pulls the other way - a weaker magnet spins faster for the same volts and makes less torque per
+#: amp, where more resistance makes less torque for the same volts.
+MAGNET_TEMPCO_PER_C = -0.0011
+MAGNET_REF_C = 25.0
+
+
+def ke_at(ke: float, t_c: float, t_ref_c: float = MAGNET_REF_C) -> float:
+    """The motor constant at a magnet temperature, V s/rad."""
+    return ke * (1.0 + MAGNET_TEMPCO_PER_C * (t_c - t_ref_c))
+
+
+def magnet_sweep(motor: dict, temps_c=(25.0, 80.0, 120.0), **sim_kwargs) -> dict:
+    """The same car with the magnet at three temperatures, the resistance left cold.
+
+    Temperature enters this repository through the winding resistance only, and only with
+    ``--thermal``: a hot winding loses torque to its own resistance. A hot magnet loses torque the
+    other way - Ke falls, so the motor spins faster for the same volts and makes less torque per amp -
+    and nothing in the vehicle model knew that. This isolates it: the resistance is held at its 25 C
+    value in every row, so the column is the magnet and nothing else.
+    """
+    rows = []
+    reference = None
+    for t in temps_c:
+        m = dict(motor)
+        m["Ke"] = ke_at(motor["Ke"], t)
+        out = simulate(m, **sim_kwargs)
+        if reference is None:
+            reference = out
+        top = out["simulated_top_speed_kmh"]
+        t10 = out["simulated_0_to_target_s"]
+        rows.append({
+            "t_winding_c": t, "ke": m["Ke"],
+            "top_kmh": top, "t10_s": t10,
+            "top_delta_pct": (100.0 * (top - reference["simulated_top_speed_kmh"])
+                              / reference["simulated_top_speed_kmh"]
+                              if reference["simulated_top_speed_kmh"] else 0.0),
+        })
+    return {"rows": rows, "reference_top_kmh": reference["simulated_top_speed_kmh"],
+            "reference_t10_s": reference["simulated_0_to_target_s"],
+            "tempco_per_c": MAGNET_TEMPCO_PER_C}
+
+
+def magnet_markdown(rep) -> str:
+    lines = ["| Magnet (C) | Ke (V s/rad) | Top speed | Change | 0 to 10 m/s |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        t10 = "never" if r["t10_s"] is None else "%.2f s" % r["t10_s"]
+        lines.append("| %.0f | %.6f | %.2f km/h | %+.1f%% | %s |" % (
+            r["t_winding_c"], r["ke"], r["top_kmh"], r["top_delta_pct"], t10))
+    return "\n".join(lines)

@@ -1171,7 +1171,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 108 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 110 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1224,9 +1224,47 @@ assumptions; what the section adds is which of them the answer is sensitive to, 
 direction - the total capacity for *when*, the total resistance for *where*, and the placement for
 another factor on the time.
 
+## The hot magnet pulls the other way, and it is worth 9.6% of the top speed
+
+Temperature enters this repository through the winding resistance, and only with `--thermal`: a hot
+winding loses torque to its own resistance. A hot magnet does the opposite. An NdFeB magnet loses
+about 0.11% of its remanence per kelvin above 25 C, the motor constant `Ke` falls with it, and a motor
+whose `Ke` is lower spins faster for the same volts while making less torque per amp. Nothing in the
+vehicle model knew that, so every car number here is a cold-magnet number.
+
+```bash
+python3 -m drivelab magnet --fit results/fit_results.json --rank 0 \
+        --battery 11.1 --gear 6 --wheel 0.035 --mass 1.2 --current 30 --target 10
+```
+```
+| Magnet (C) | Ke (V s/rad) | Top speed | Change | 0 to 10 m/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 25 | 0.005838 | 37.83 km/h | +0.0% | 1.34 s |
+| 80 | 0.005485 | 39.88 km/h | +5.4% | 1.29 s |
+| 120 | 0.005228 | 41.48 km/h | +9.6% | 1.28 s |
+```
+
+The resistance is held cold in every row, so the column is the magnet and nothing else. At the
+winding's own 120 C limit the same car reaches 41.5 km/h where the tables say 37.8, and gets to
+10 m/s in 1.28 s instead of 1.34. That is the opposite direction from the resistance, which costs
+torque as it heats, and it is the larger of the two at speed: a car at the top of its thermal range is
+faster than the cold number, which is the wrong direction for anyone who sized a pack or a fuse on it.
+
+What this does not do: it is not a coupled thermal run. `--thermal` still integrates a winding
+temperature from resistance, and the magnet temperature in the table is an input rather than the
+winding's own, because the magnet and the winding are not the same node in this model - a real motor's
+rotor runs hotter than its stator in a hub motor and cooler in some others. The coefficient is a
+material number for NdFeB, and the motors in this dataset are not characterised by magnet grade.
+
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
+- **The magnet's own temperature is not in the model, and it pulls the opposite way to the
+  resistance.** Temperature enters through the winding resistance and nothing else, so a hot magnet -
+  an NdFeB rotor loses about 0.11% of its remanence per kelvin - is not in any car number here.
+  `magnet` prices it with the resistance held cold: at 120 C the same car reaches 41.48 km/h against
+  37.83, and 10 m/s in 1.28 s against 1.34. It is not coupled to the thermal run: the magnet
+  temperature is an input, and this package has no node for the rotor.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither has a duty dependence. The dead interval has a model of its own

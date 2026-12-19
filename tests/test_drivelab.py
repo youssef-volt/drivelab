@@ -1672,6 +1672,32 @@ def test_the_committed_report_records_the_hash_of_the_data_it_was_fitted_to():
 
 
 
+def test_the_motor_constant_falls_with_magnet_temperature():
+    from drivelab import vehicle
+    assert abs(vehicle.ke_at(0.006, 25.0) - 0.006) < 1e-15
+    assert abs(vehicle.ke_at(0.006, 125.0) - 0.006 * (1.0 - 0.0011 * 100.0)) < 1e-15
+    # the coefficient is a fall, not a rise: a hot magnet spins faster for the same volts
+    assert vehicle.ke_at(0.006, 120.0) < vehicle.ke_at(0.006, 25.0)
+
+
+def test_a_hot_magnet_makes_the_car_faster_and_the_numbers_are_the_ones_in_the_readme():
+    import json as _json
+    import re
+    from drivelab import vehicle
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rows = _json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"]
+    best = rows[0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.magnet_sweep(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                               mass_kg=1.2, current_limit_a=30.0, target_speed_mps=10.0, t_end=30.0)
+    tops = [r["top_kmh"] for r in rep["rows"]]
+    assert tops[0] < tops[1] < tops[2], tops
+    # the README's table is the one this sweep produces, every row
+    text = " ".join(open(os.path.join(root, "README.md")).read().split())
+    for line in vehicle.magnet_markdown(rep).splitlines():
+        assert " ".join(line.split()) in text, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
