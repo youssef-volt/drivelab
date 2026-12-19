@@ -1175,6 +1175,10 @@ python3 tools/parity_check.py
 python3 tests/test_drivelab.py
 ```
 
+The check that these are the numbers the current code produces: clone the repository, run the
+generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
+every number rather than replaying a saved file.
+
 Step 4 reads `results/fit_results.json` and `results/vehicle_sim.json` only, so the figures can be rebuilt without downloading the dataset. Step 2 reproduces the same numbers: the fit is deterministic. `results/thermal_sim.png` and `results/thermal_sim.json` come from step 3c itself, which is why they are not in step 4, and step 3d writes to `/tmp` so the foldback run does not overwrite them: the committed artifact is the plain thermal run at `--t-end 120`, and a test re-runs it and compares the numbers.
 
 Requires Python 3.10+, numpy and matplotlib.
