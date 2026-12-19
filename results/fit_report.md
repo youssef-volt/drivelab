@@ -2,7 +2,7 @@
 
 Measured side only. Every number below comes from the FPV-DB bench rows; the vehicle predictions are a separate, unvalidated simulation.
 
-Dataset: FPV-DB open dataset, generated 2026-12-09, 200 motors, licence CC BY 4.0 - attribution: link https://fpv-db.com.
+Dataset: FPV-DB open dataset, generated 2026-12-19, 200 motors, licence CC BY 4.0 - attribution: link https://fpv-db.com, sha256 94cbc12ccd62ba48752ac1bcc58d6fb2e7ef8b0189c2dee642c1ac375a8e5049.
 
 Validation: for each motor the model is fitted on every propeller but one, then scored on the held-out propeller. No row is used for both.
 

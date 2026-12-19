@@ -1628,6 +1628,50 @@ def test_the_readme_quotes_the_chain_table_it_measured():
     assert "%.1f s" % by["winding"]["t_limit_s"] in flat
 
 
+def test_fit_refuses_a_dataset_the_report_was_not_built_from():
+    """A report records its dataset's hash, and fit will not overwrite one built from other rows.
+
+    The provenance line carries a generation date, and the upstream project re-cuts its file
+    without changing the rows, so the date cannot tell a re-cut from a different dataset. The hash
+    can, and a refusal is the only version of that check nobody scrolls past.
+    """
+    import tempfile
+    from drivelab import __main__ as cli
+    with tempfile.TemporaryDirectory() as d:
+        assert cli.committed_hash(d) is None
+        assert cli.check_data("a" * 64, d, False) is None
+        with open(os.path.join(d, "fit_report.md"), "w") as fh:
+            fh.write("Dataset: x, sha256 %s.\n" % ("a" * 64))
+        assert cli.check_data("a" * 64, d, False) == "a" * 64
+        try:
+            cli.check_data("b" * 64, d, False)
+        except SystemExit as exc:
+            msg = str(exc)
+            assert "refusing" in msg, msg
+            assert "b" * 12 in msg and "a" * 12 in msg, msg
+        else:
+            raise AssertionError("a different dataset was fitted without being asked")
+        assert cli.check_data("b" * 64, d, True) == "a" * 64
+        with open(os.path.join(d, "fit_report.md"), "w") as fh:
+            fh.write("Dataset: FPV-DB open dataset, generated 2026-12-09, 200 motors.\n")
+        assert cli.committed_hash(d) == ""
+        try:
+            cli.check_data("b" * 64, d, False)
+        except SystemExit as exc:
+            assert "no dataset hash" in str(exc), str(exc)
+        else:
+            raise AssertionError("a report with no hash was overwritten silently")
+
+
+def test_the_committed_report_records_the_hash_of_the_data_it_was_fitted_to():
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "results", "fit_report.md")).read()
+    found = re.search(r"sha256 ([0-9a-f]{64})", text)
+    assert found, "the committed report does not record its dataset's hash"
+
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
@@ -1635,3 +1679,4 @@ if __name__ == "__main__":
         fn()
         print("ok  ", name)
     print("all %d tests passed" % len(tests))
+

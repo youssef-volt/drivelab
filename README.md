@@ -1121,6 +1121,8 @@ rather than in the steady state every case reaches.
 curl -L -o motors.json https://raw.githubusercontent.com/fpvdb/fpv-db-data/main/motors.json
 
 # 2. fit every motor, validate on a held-out propeller, write the report and the data
+#    the report records the dataset's sha256; if the fetched file's hash is not the one the
+#    report carries, fit refuses rather than silently re-measuring a different dataset
 python3 -m drivelab fit --data motors.json --out results
 
 # 3. simulate a car on the best-fitting motor
@@ -1169,7 +1171,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 106 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 108 of them
 python3 tests/test_drivelab.py
 ```
 

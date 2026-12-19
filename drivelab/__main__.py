@@ -1,5 +1,5 @@
 """Command line: fit the model to the dataset, or run the simulated vehicle."""
-import argparse, json, os
+import argparse, hashlib, json, os, re
 import textwrap
 import matplotlib
 matplotlib.use("Agg")
@@ -9,6 +9,56 @@ from .pick import SHORT_BAR
 from . import audit, data, fit, gearing, report, sensitivity, thermal, vehicle
 
 
+#: the report records the dataset's content hash, because its generation date does not tell a
+#: re-cut of the same rows from a different dataset
+HASH_RE = re.compile(r"sha256 ([0-9a-f]{64})")
+
+
+def data_sha256(path):
+    """The dataset file's content hash."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def committed_hash(out_dir):
+    """The hash the report already on disk carries, or None if there is no report or no hash."""
+    path = os.path.join(out_dir, "fit_report.md")
+    if not os.path.exists(path):
+        return None
+    with open(path) as fh:
+        head = fh.read(2000)
+    found = HASH_RE.search(head)
+    return found.group(1) if found else ""
+
+
+def check_data(digest, out_dir, accept_new_data):
+    """Refuse to fit a dataset the report on disk was not built from.
+
+    A warning would be scrolled past. The report's provenance line carries a date, and the upstream
+    project re-cuts its file without changing the rows, so the date alone cannot tell a re-cut from
+    a change in the data - the hash can. Returns the hash the report carried ("" for a report that
+    predates the hash, None for no report at all), which the caller writes into the new report.
+    """
+    previous = committed_hash(out_dir)
+    if previous is None or previous == digest:
+        return previous
+    if accept_new_data:
+        return previous
+    if previous == "":
+        raise SystemExit(
+            "refusing to write a report: the one at %s carries no dataset hash, so whether this "
+            "dataset is the one it was built from cannot be checked. Re-run with --accept-new-data "
+            "to fit anyway; the new report records the hash %s." % (out_dir, digest[:12]))
+    raise SystemExit(
+        "refusing to write a report: the dataset's content hash is %s and the report at %s was "
+        "built from %s. The rows have changed, so every number below would be a different "
+        "measurement. Re-run with --accept-new-data to fit the new data; the report will say it "
+        "changed." % (digest[:12], out_dir, previous[:12]))
+
+
 def cmd_fit(args):
     rows, audit = report.fit_dataset(args.data, one_voltage=args.one_voltage)
     summ = report.summary(rows, audit)
@@ -16,8 +66,16 @@ def cmd_fit(args):
     with open(os.path.join(args.out, "fit_results.json"), "w") as fh:
         json.dump({"summary": summ, "audit": audit, "rows": rows}, fh, indent=1)
     doc = data.load_motors(args.data)
+    digest = data_sha256(args.data)
+    previous = check_data(digest, args.out, args.accept_new_data)
     note = (f"Dataset: FPV-DB open dataset, generated {doc.get('generated')}, "
-            f"{doc.get('count')} motors, licence {doc.get('license')}.")
+            f"{doc.get('count')} motors, licence {doc.get('license')}, sha256 {digest}.")
+    if previous and previous != digest:
+        note += (f" The data changed since the previous report, which carried sha256 {previous}; "
+                 f"this one was fitted to the new data and accepted with --accept-new-data.")
+    elif previous == "":
+        note += (" The previous report carried no dataset hash; this one does, so the next run "
+                 "can tell a re-cut of the same rows from a different dataset.")
     with open(os.path.join(args.out, "fit_report.md"), "w") as fh:
         fh.write(report.markdown(rows, summ, note, audit))
 
@@ -632,6 +690,8 @@ def build_parser():
     f = sub.add_parser("fit", help="fit motor models to measured bench data")
     f.add_argument("--data", required=True, help="path to FPV-DB motors.json")
     f.add_argument("--out", default="results")
+    f.add_argument("--accept-new-data", action="store_true",
+                   help="fit a dataset whose hash is not the one the report on disk carries")
     f.add_argument("--one-voltage", action="store_true",
                    help="keep only the dominant battery voltage in each group, the pooling "
                         "analysis says a spread of voltages is what one lumped model cannot span")
