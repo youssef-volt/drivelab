@@ -1196,6 +1196,77 @@ def magnet_sweep(motor: dict, temps_c=(25.0, 80.0, 120.0), **sim_kwargs) -> dict
             "tempco_per_c": MAGNET_TEMPCO_PER_C}
 
 
+#: the thermal path the continuous-current and foldback tables use, K/W, J/K, C
+THERMAL_DEFAULT = {"rth_k_per_w": 2.0, "cth_j_per_k": 8.0, "t_amb_c": 25.0}
+
+
+def magnet_coupled_case(motor: dict, thermal: dict | None = None, iterations: int = 8,
+                        tol_c: float = 0.1, **sim_kwargs) -> dict:
+    """The magnet at the winding's own temperature: the two halves of a hot motor, coupled.
+
+    The Limits say the magnet temperature is an input and that this package has no node for the rotor.
+    This closes the loop the only way this model can: the run's own peak winding temperature is fed
+    back into Ke and the run repeated until the two agree. It is still not a rotor node - the magnet is
+    assumed to sit at the winding's temperature, which is the worst case, the one a rotor with no
+    separate cooling path reaches.
+
+    The two temperature effects pull opposite ways, which is why the coupling is worth measuring
+    rather than reasoning about: the resistance rise costs torque, the magnet's loss of remanence buys
+    speed. Each iteration is a full vehicle run, so the sequence is reported and not just its end.
+    """
+    th = dict(thermal or THERMAL_DEFAULT)
+    cold = simulate(motor, thermal=th, **sim_kwargs)
+    rows = []
+    t_magnet = th["t_amb_c"]
+    ke_cold = motor["Ke"]
+    previous = None
+    for i in range(iterations):
+        m = dict(motor)
+        m["Ke"] = ke_at(ke_cold, t_magnet)
+        out = simulate(m, thermal=th, **sim_kwargs)
+        peak = out["winding_temp_c_max"]
+        rows.append({"iteration": i, "t_magnet_c": t_magnet, "ke": m["Ke"],
+                     "winding_peak_c": peak,
+                     "top_kmh": out["simulated_top_speed_kmh"],
+                     "t10_s": out["simulated_0_to_target_s"]})
+        if previous is not None and abs(peak - previous) < tol_c:
+            break
+        previous = peak
+        t_magnet = peak
+    return {"rows": rows, "thermal": th,
+            "cold_magnet_top_kmh": cold["simulated_top_speed_kmh"],
+            "cold_magnet_t10_s": cold["simulated_0_to_target_s"],
+            "cold_magnet_peak_c": cold["winding_temp_c_max"],
+            "converged": abs(rows[-1]["winding_peak_c"] - rows[-1]["t_magnet_c"]) < tol_c}
+
+
+def magnet_coupled_table(motor: dict, **sim_kwargs) -> dict:
+    """Two runs of the coupled magnet: one the protection holds, one it does not.
+
+    The steady run is a 6 kg car on the flat with foldback on, so the winding settles at its rating
+    and the magnet follows it there. The runaway is the same car on a 30% climb with foldback off:
+    nothing in this model stops the winding, so the magnet temperature follows it up, Ke collapses and
+    the run reports temperatures no magnet survives. That second case is the point - the model has no
+    demagnetisation limit and no protection unless you ask for one, and the coupling makes that
+    visible rather than hiding it behind an input that a person chose.
+    """
+    steady = magnet_coupled_case(motor, mass_kg=6.0, grade_pct=0.0, t_end=180.0, foldback=True,
+                                 **sim_kwargs)
+    runaway = magnet_coupled_case(motor, mass_kg=6.0, grade_pct=30.0, t_end=120.0,
+                                  iterations=3, **sim_kwargs)
+    return {"steady": steady, "runaway": runaway}
+
+
+def magnet_coupled_markdown(rep) -> str:
+    lines = ["| iteration | magnet at | Ke | winding peak | top speed | 0 to 10 m/s |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        t10 = "never" if r["t10_s"] is None else "%.2f s" % r["t10_s"]
+        lines.append("| %d | %.1f C | %.6f | %.1f C | %.2f km/h | %s |" % (
+            r["iteration"], r["t_magnet_c"], r["ke"], r["winding_peak_c"], r["top_kmh"], t10))
+    return "\n".join(lines)
+
+
 def magnet_markdown(rep) -> str:
     lines = ["| Magnet (C) | Ke (V s/rad) | Top speed | Change | 0 to 10 m/s |",
              "| ---: | ---: | ---: | ---: | ---: |"]

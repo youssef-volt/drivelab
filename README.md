@@ -1238,7 +1238,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 124 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 126 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1322,6 +1322,50 @@ temperature from resistance, and the magnet temperature in the table is an input
 winding's own, because the magnet and the winding are not the same node in this model - a real motor's
 rotor runs hotter than its stator in a hub motor and cooler in some others. The coefficient is a
 material number for NdFeB, and the motors in this dataset are not characterised by magnet grade.
+
+## What the two halves are worth together, and the run where nothing stops them
+
+The table above prices the magnet with the resistance held cold, which is the right way to isolate it
+and the wrong way to size anything. `magnet-coupled` closes the loop the only way this model can: it
+runs the car, takes the winding's own peak temperature, sets `Ke` at that temperature, and repeats
+until the two agree. The magnet is assumed to sit at the winding's temperature - the worst case, and
+the one a rotor with no separate cooling reaches.
+
+```bash
+python3 -m drivelab magnet-coupled --fit results/fit_results.json --rank 0
+```
+```
+| iteration | magnet at | Ke | winding peak | top speed | 0 to 10 m/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 25.0 C | 0.005838 | 58.8 C | 37.22 km/h | 4.42 s |
+| 1 | 58.8 C | 0.005621 | 61.4 C | 38.40 km/h | 3.88 s |
+| 2 | 61.4 C | 0.005604 | 61.6 C | 38.49 km/h | 3.85 s |
+| 3 | 61.6 C | 0.005603 | 61.6 C | 38.50 km/h | 3.85 s |
+```
+
+The 6 kg car on the flat with the protection on settles in three iterations at 61.6 C, and the two
+effects together are worth more than either alone: the top speed goes 37.22 to 38.50 km/h, +3.4%, and
+the 0-10 m/s time 4.42 to 3.85 s, -12.8%. The cold-magnet-with-a-hot-winding model this repository
+used until now overstates the launch time by 13%, and the magnet-only table overstates the speed gain
+because it puts the magnet at 120 C while the winding in this run never passes 62.
+
+The second case is the one worth keeping. Take the protection away and put the same car on a 30%
+climb:
+
+```
+| iteration | magnet at | Ke | winding peak | top speed | 0 to 10 m/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 25.0 C | 0.005838 | 310.0 C | 14.76 km/h | never |
+| 1 | 310.0 C | 0.004007 | 536.0 C | 0.00 km/h | never |
+| 2 | 536.0 C | 0.002557 | 536.0 C | 0.00 km/h | never |
+```
+
+The iteration runs away, and it is the model saying what it does not have rather than what a car does.
+Nothing here limits the winding temperature, so the winding goes to 310 C; the coupled magnet follows
+it there, `Ke` collapses, the car stops climbing and the second iteration reports 536 C. An NdFeB
+magnet is irreversibly demagnetised far below that, so this is not a prediction of a motor - it is the
+absence of a demagnetisation limit and of any protection, made visible by the coupling. With `--foldback`
+the winding is held at its rating and the first table is what happens instead.
 
 ## A load that is not a propeller
 
@@ -1417,8 +1461,11 @@ traction-limited, and the columns say which one this is rather than leaving the 
   resistance.** Temperature enters through the winding resistance and nothing else, so a hot magnet -
   an NdFeB rotor loses about 0.11% of its remanence per kelvin - is not in any car number here.
   `magnet` prices it with the resistance held cold: at 120 C the same car reaches 41.48 km/h against
-  37.83, and 10 m/s in 1.28 s against 1.34. It is not coupled to the thermal run: the magnet
-  temperature is an input, and this package has no node for the rotor.
+  37.83, and 10 m/s in 1.28 s against 1.34. It is not a rotor node: `magnet-coupled` assumes the
+  magnet sits at the winding's own temperature and iterates, which converges in three passes at 61.6 C
+  on the 6 kg car and is worth +3.4% of the top speed and -12.8% of the 0-10 time together. There is
+  still no demagnetisation limit and no rotor thermal node: with the protection off, the same
+  iteration runs to 536 C and zero speed, which is the model reporting its own missing limit.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own

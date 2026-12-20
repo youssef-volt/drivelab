@@ -125,6 +125,26 @@ def cmd_magnet(args):
     print(vehicle.magnet_markdown(rep))
 
 
+def cmd_magnet_coupled(args):
+    """The magnet at the winding's own temperature, and the run where nothing stops it."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.magnet_coupled_table(
+        motor, battery_v=args.battery, gear_ratio=args.gear, wheel_radius_m=args.wheel,
+        current_limit_a=args.current, target_speed_mps=args.target)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return
+    print("held by the protection (6 kg, flat, foldback on)")
+    print(vehicle.magnet_coupled_markdown(rep["steady"]))
+    print("")
+    print("nothing holds it (6 kg, 30% grade, foldback off)")
+    print(vehicle.magnet_coupled_markdown(rep["runaway"]))
+    return
+
+
 def cmd_hold_sag(args):
     """How much pack resistance it takes before the drive cannot hold the hill at all."""
     with open(args.fit) as fh:
@@ -801,6 +821,17 @@ def build_parser():
     mg.add_argument("--target", type=float, default=10.0)
     mg.add_argument("--json", action="store_true")
     mg.set_defaults(func=cmd_magnet)
+    mc = sub.add_parser("magnet-coupled",
+                        help="the magnet at the winding's own temperature, protection on and off")
+    mc.add_argument("--fit", default="results/fit_results.json")
+    mc.add_argument("--rank", type=int, default=0)
+    mc.add_argument("--battery", type=float, default=11.1)
+    mc.add_argument("--gear", type=float, default=6.0)
+    mc.add_argument("--wheel", type=float, default=0.035)
+    mc.add_argument("--current", type=float, default=30.0)
+    mc.add_argument("--target", type=float, default=10.0)
+    mc.add_argument("--json", action="store_true")
+    mc.set_defaults(func=cmd_magnet_coupled)
 
     s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
     s.add_argument("--fit", default="results/fit_results.json")

@@ -1724,6 +1724,46 @@ def test_a_hot_magnet_makes_the_car_faster_and_the_numbers_are_the_ones_in_the_r
         assert " ".join(line.split()) in text, line
 
 
+def test_the_coupled_magnet_converges_and_is_worth_more_than_either_half():
+    import json
+    _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    doc = json.load(open(os.path.join(_root, "results", "fit_results.json")))
+    best = doc["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.magnet_coupled_table(
+        motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, current_limit_a=30.0,
+        target_speed_mps=10.0)["steady"]
+    assert rep["converged"] is True
+    last = rep["rows"][-1]
+    assert last["top_kmh"] > rep["cold_magnet_top_kmh"]
+    assert last["t10_s"] < rep["cold_magnet_t10_s"]
+    # the control: with the magnet at the winding's temperature, Ke has to be the value at that
+    # temperature, or the loop is not closed at all
+    assert abs(last["ke"] - vehicle.ke_at(motor["Ke"], last["t_magnet_c"])) < 1e-9
+    text = " ".join(open(os.path.join(_root, "README.md")).read().split())
+    for line in vehicle.magnet_coupled_markdown(rep).splitlines():
+        assert " ".join(line.split()) in text, line
+
+
+def test_without_protection_the_coupled_magnet_runs_away():
+    # the model has no demagnetisation limit; the coupling makes that visible rather than hiding it
+    import json
+    _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    doc = json.load(open(os.path.join(_root, "results", "fit_results.json")))
+    best = doc["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.magnet_coupled_table(
+        motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, current_limit_a=30.0,
+        target_speed_mps=10.0)["runaway"]
+    rows = rep["rows"]
+    assert rows[-1]["winding_peak_c"] > 200.0, rows
+    assert rows[-1]["t_magnet_c"] > 200.0, rows
+    assert rows[-1]["top_kmh"] == 0.0, rows
+    text = " ".join(open(os.path.join(_root, "README.md")).read().split())
+    for line in vehicle.magnet_coupled_markdown(rep).splitlines():
+        assert " ".join(line.split()) in text, line
+
+
 # ---- the load family that is not a propeller ------------------------------------------------
 def test_every_load_family_recovers_the_parameters_it_was_built_from():
     fam = {r["family"]: r for r in loadfamily.family_fit_case(r_current_frac_per_a=0.0)}
