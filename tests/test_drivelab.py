@@ -1763,6 +1763,57 @@ def test_the_readme_quotes_both_load_family_tables():
         assert line in readme, line
 
 
+def test_the_switching_loss_is_flat_across_the_duty_range():
+    lo = vehicle.drive_loss_at_duty(30.0, 0.1, 11.1)
+    hi = vehicle.drive_loss_at_duty(30.0, 0.9, 11.1)
+    assert abs(lo["p_switch_w"] - hi["p_switch_w"]) < 1e-12, (lo, hi)
+
+
+def test_a_synchronous_bridge_loses_the_same_watts_at_every_duty():
+    rep = vehicle.drive_duty_table()
+    losses = [r["p_loss_w"] for r in rep["synchronous"]]
+    assert max(losses) - min(losses) < 1e-9, losses
+
+
+def test_the_drive_efficiency_falls_as_the_duty_falls():
+    rep = vehicle.drive_duty_table()
+    eff = [r["efficiency"] for r in rep["synchronous"]]
+    assert eff == sorted(eff), eff
+    # the throughput falls tenfold while the loss does not move, so the drop is large
+    assert eff[0] < 0.9 and eff[-1] > 0.97, eff
+
+
+def test_a_body_diode_trades_conduction_for_duty():
+    rep = vehicle.drive_duty_table()
+    diode = [r["p_diode_w"] for r in rep["diode"]]
+    assert diode == sorted(diode, reverse=True), diode
+    assert diode[0] > 7.0 * diode[-1], diode
+    # and the non-synchronous drive is worse everywhere, by more at the bottom
+    sync = [r["efficiency"] for r in rep["synchronous"]]
+    dio = [r["efficiency"] for r in rep["diode"]]
+    assert all(d < s for d, s in zip(dio, sync))
+    assert (sync[0] - dio[0]) > 4.0 * (sync[-1] - dio[-1])
+
+
+def test_a_duty_outside_the_range_is_rejected():
+    for bad in (0.0, -0.2, 1.5):
+        try:
+            vehicle.drive_loss_at_duty(30.0, bad, 11.1)
+        except ValueError:
+            continue
+        raise AssertionError("duty %r should be rejected" % bad)
+
+
+def test_the_readme_quotes_the_duty_table():
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    rows = [line for line in vehicle.drive_duty_markdown(vehicle.drive_duty_table()).splitlines()
+            if line.startswith("|")]
+    assert len(rows) == 14, rows
+    for line in rows:
+        assert line in readme, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

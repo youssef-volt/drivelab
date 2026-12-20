@@ -199,6 +199,19 @@ def cmd_esc_loss(args):
     return rep
 
 
+def cmd_esc_duty(args):
+    """The drive's losses across the duty range, where the loss and the power part company."""
+    rep = vehicle.drive_duty_table(i_mean_a=args.current, duties=tuple(args.duty),
+                                   v_bus=args.battery, f_switch_hz=args.switch_hz_edges,
+                                   t_switch_s=args.switch_s, rds_on_ohm=args.esc_rdson,
+                                   diode_v=args.esc_diode_v)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.drive_duty_markdown(rep))
+    return rep
+
+
 def cmd_v0(args):
     """What the fitted voltage offset would do if the simulation used it."""
     with open(args.fit) as fh:
@@ -705,6 +718,19 @@ def build_parser():
                          "30 A MOSFET behind a plain gate driver)")
     el.add_argument("--json", action="store_true")
     el.set_defaults(func=cmd_esc_loss)
+
+    ed = sub.add_parser("esc-duty", help="the drive's losses across the duty range")
+    ed.add_argument("--current", type=float, default=30.0)
+    ed.add_argument("--battery", type=float, default=11.1)
+    ed.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.3, 0.5, 0.7, 0.9])
+    ed.add_argument("--switch-hz-edges", type=float, default=20000.0)
+    ed.add_argument("--switch-s", type=float, default=60e-9)
+    ed.add_argument("--esc-rdson", type=float, default=vehicle.ESC_RDS_ON_OHM,
+                    help="one device's on-resistance, ohm")
+    ed.add_argument("--esc-diode-v", type=float, default=vehicle.DIODE_DROP_V,
+                    help="body-diode drop for the non-synchronous table, V")
+    ed.add_argument("--json", action="store_true")
+    ed.set_defaults(func=cmd_esc_duty)
 
     a = sub.add_parser("audit", help="which fitted groups are usable, and which bars say so")
     a.add_argument("--fit", default="results/fit_results.json")

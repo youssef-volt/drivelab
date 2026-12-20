@@ -784,6 +784,91 @@ def switching_duty_markdown(rep):
     return "\n".join(lines)
 
 
+#: on-resistance of one device in the bridge, ohm. 4 mOhm is two 2 mOhm devices in the path, the
+#: same number ESC_RESISTANCES brackets; assumed, like the rest of the drive.
+ESC_RDS_ON_OHM = 0.004
+
+
+def drive_loss_at_duty(i_mean_a, duty, v_bus, f_switch_hz=20000.0, t_switch_s=60e-9,
+                       rds_on_ohm=ESC_RDS_ON_OHM, diode_v=None, ripple_frac=RIPPLE_FRAC):
+    """The drive's losses at one operating point, and the one that does not scale with the power.
+
+    The switching loss is ``ESC_LEGS f t V (|i_lo| + |i_hi|)``: it depends on the current and the
+    bus, not on how long each device conducts, so it is the same number of watts at 10% duty as at
+    90%. The conduction loss of a synchronous bridge is the same way - the two devices between them
+    cover the whole period, so their ``I^2 R`` does not care which one is on. What changes with duty
+    is the power the bridge is passing: ``V I D``. So the drive's efficiency at part throttle is the
+    same watts over less throughput, and it falls roughly as ``1 / D``.
+
+    ``diode_v`` switches the low side from a channel to a body diode, which is the non-synchronous
+    case: the diode carries the current for ``1 - D`` of the period, so its loss is
+    ``Vf I (1 - D)`` and the drive acquires a real duty dependence of its own - the conduction loss
+    falls as the duty rises, which is the opposite direction to the switching loss's share.
+
+    Nothing here is a new measurement. The resistances, the diode drop, the edge time and the
+    frequency are the assumed numbers the rest of this section already uses; what is new is asking
+    them at a duty other than full throttle.
+    """
+    if not 0.0 < duty <= 1.0:
+        raise ValueError("the duty must be inside (0, 1]")
+    e = switching_edges(i_mean_a, ripple_frac * i_mean_a, duty)
+    p_switch = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * e["edge_current_sum_a"]
+    p_cond = i_mean_a * i_mean_a * rds_on_ohm
+    p_diode = diode_v * i_mean_a * (1.0 - duty) if diode_v else 0.0
+    p_through = v_bus * i_mean_a * duty
+    loss = p_switch + p_cond + p_diode
+    return {"duty": duty, "i_mean_a": i_mean_a, "v_bus": v_bus,
+            "p_through_w": p_through, "p_switch_w": p_switch, "p_cond_w": p_cond,
+            "p_diode_w": p_diode, "p_loss_w": loss,
+            "efficiency": p_through / (p_through + loss) if p_through > 0 else 0.0}
+
+
+def drive_duty_table(i_mean_a=30.0, duties=(0.1, 0.3, 0.5, 0.7, 0.9), v_bus=11.1,
+                     f_switch_hz=20000.0, t_switch_s=60e-9, rds_on_ohm=ESC_RDS_ON_OHM,
+                     diode_v=DIODE_DROP_V, ripple_frac=RIPPLE_FRAC):
+    """The synchronous bridge and the diode one, at the same current, across the duty range."""
+    sync = [drive_loss_at_duty(i_mean_a, d, v_bus, f_switch_hz, t_switch_s, rds_on_ohm,
+                               None, ripple_frac) for d in duties]
+    diode = [drive_loss_at_duty(i_mean_a, d, v_bus, f_switch_hz, t_switch_s, rds_on_ohm,
+                                diode_v, ripple_frac) for d in duties]
+    return {"i_mean_a": i_mean_a, "v_bus": v_bus, "f_switch_hz": f_switch_hz,
+            "t_switch_s": t_switch_s, "rds_on_ohm": rds_on_ohm, "diode_v": diode_v,
+            "ripple_frac": ripple_frac, "synchronous": sync, "diode": diode}
+
+
+def drive_duty_markdown(rep):
+    lines = ["| duty | throughput | switching | conduction | drive efficiency |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["synchronous"]:
+        lines.append("| %.1f | %.1f W | %.2f W | %.2f W | %.1f%% |" % (
+            r["duty"], r["p_through_w"], r["p_switch_w"], r["p_cond_w"], 100.0 * r["efficiency"]))
+    lines.append("")
+    lines.append("| duty | throughput | switching | diode | drive efficiency |")
+    lines.append("| ---: | ---: | ---: | ---: | ---: |")
+    for r in rep["diode"]:
+        lines.append("| %.1f | %.1f W | %.2f W | %.2f W | %.1f%% |" % (
+            r["duty"], r["p_through_w"], r["p_switch_w"], r["p_diode_w"], 100.0 * r["efficiency"]))
+    lo, hi = rep["synchronous"][0], rep["synchronous"][-1]
+    dlo, dhi = rep["diode"][0], rep["diode"][-1]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "At %.0f A and %.1f V the synchronous bridge passes %.1f W at %.1f duty and %.1f W at %.1f, "
+        "while its loss is the same at both ends: %.2f W against %.2f W, because the switching loss "
+        "does not care "
+        "how long a device conducts and the two devices between them cover the whole period. So the "
+        "drive is %.1f%% efficient at the bottom of the range and %.1f%% at the top, and the same "
+        "watts are what make the difference. That is the duty dependence this section said it did not "
+        "have: not in the loss, in the throughput. A body diode instead of a synchronous low side "
+        "adds a real duty dependence of its own - %.2f W at %.1f duty against %.2f W at %.1f - and "
+        "the two effects pull the same way, so a non-synchronous drive is worse at part throttle "
+        "twice over: %.1f%% against %.1f%%."
+        % (rep["i_mean_a"], rep["v_bus"], lo["p_through_w"], lo["duty"], hi["p_through_w"],
+           hi["duty"], lo["p_loss_w"], hi["p_loss_w"], 100.0 * lo["efficiency"],
+           100.0 * hi["efficiency"], dlo["p_diode_w"], dlo["duty"], dhi["p_diode_w"], dhi["duty"],
+           100.0 * dlo["efficiency"], 100.0 * dhi["efficiency"]), width=92))
+    return "\n".join(lines)
+
+
 def esc_models(motor, efficiencies=(0.95,), resistances=ESC_RESISTANCES, switching=(), drops=(),
                dead_time=None, **car):
     """The two ways to charge for the drive, on the same car, against a lossless run.

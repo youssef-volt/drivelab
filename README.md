@@ -768,6 +768,57 @@ the discontinuity showing up as an impossible number rather than as a loss.
 So the honest statement for a reader is that the switching row is a duty-independent estimate, right
 to about the ripple fraction, and a drive working at light current or at the extremes of the duty
 range is outside it.
+
+### The duty dependence is in the throughput, not in the loss
+
+The entry above ends by naming what would give the loss a duty dependence: a nonlinearity. That is
+true of the loss, and it left the obvious question unasked - a drive at part throttle does not pass
+part of the power at full efficiency, it passes *less* power through the *same* bridge. The
+switching loss is a wattage set by the current, the bus and the edge time; the throughput is
+`V I D`. So the efficiency of the bridge falls with duty even when every loss in it is constant, and
+that is the dependence a car spends its time in: a cruise is 10 or 20% duty, not 90.
+
+```bash
+python3 -m drivelab esc-duty --current 30
+```
+
+```
+| duty | throughput | switching | conduction | drive efficiency |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 33.3 W | 2.40 W | 3.60 W | 84.7% |
+| 0.3 | 99.9 W | 2.40 W | 3.60 W | 94.3% |
+| 0.5 | 166.5 W | 2.40 W | 3.60 W | 96.5% |
+| 0.7 | 233.1 W | 2.40 W | 3.60 W | 97.5% |
+| 0.9 | 299.7 W | 2.40 W | 3.60 W | 98.0% |
+
+| duty | throughput | switching | diode | drive efficiency |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.1 | 33.3 W | 2.40 W | 18.90 W | 57.2% |
+| 0.3 | 99.9 W | 2.40 W | 14.70 W | 82.8% |
+| 0.5 | 166.5 W | 2.40 W | 10.50 W | 91.0% |
+| 0.7 | 233.1 W | 2.40 W | 6.30 W | 95.0% |
+| 0.9 | 299.7 W | 2.40 W | 2.10 W | 97.4% |
+```
+
+The synchronous bridge passes 33.3 W at a tenth duty and 299.7 W at nine tenths, and loses 6.00 W
+either way: the switching loss does not care how long a device conducts, and the two devices between
+them cover the whole period, so their `I^2 R` does not care which one is on. The drive is therefore
+84.7% efficient at the bottom of the range and 98.0% at the top, and nothing about the bridge changed
+between the two rows - only how much power went through it. A body diode instead of a synchronous low
+side adds a second, real duty dependence, in the opposite direction: the diode carries the current
+for `1 - D` of the period, so its loss falls as the duty rises, 18.90 W against 2.10 W. The two
+effects pull the same way on efficiency, so a non-synchronous drive is worse at part throttle twice
+over: 57.2% against 97.4%.
+
+What this does not do is give the switching loss itself a duty dependence, which still needs output
+capacitance, reverse recovery or discontinuous conduction. It prices the dependence a bridge has
+without any of them, and it says that a drive quoted at one efficiency is quoting the duty it was
+measured at.
+
+Two of the numbers are assumptions rather than measurements, as everywhere in this section: 4 mOhm
+per device and a 0.7 V body diode. The efficiency table moves with them roughly as their ratio to the
+throughput, so at a tenth duty a 2 mOhm bridge is worth about 2 points and an 8 mOhm one costs about
+5.
 The traction cap is a force, the drive is a torque, and they cross somewhere in the launch. `launch`
 runs the same car at three traction coefficients and reports when the cap lets go, how long it was
 holding, and what the 0-10 m/s time costs at each:
@@ -1187,7 +1238,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 115 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 121 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1339,7 +1390,7 @@ linearisation and the load family decides which corner it is local to.
   temperature is an input, and this package has no node for the rotor.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither has a duty dependence. The dead interval has a model of its own
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
