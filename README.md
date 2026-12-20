@@ -1187,7 +1187,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 111 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 115 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1272,6 +1272,62 @@ winding's own, because the magnet and the winding are not the same node in this 
 rotor runs hotter than its stator in a hub motor and cooler in some others. The coefficient is a
 material number for NdFeB, and the motors in this dataset are not characterised by magnet grade.
 
+## A load that is not a propeller
+
+Every bench row in the dataset is a propeller at a battery voltage, and the Limits say so: the fit's
+two numbers come from an equation with no load in it, so the parameters themselves transfer, and what
+does not transfer is the validation. `drivelab/loadfamily.py` builds the other families from a motor
+whose R and Ke are known - a winch at constant torque, a linear load, an inertia at launch - and this
+is what happens when each of them is fitted on its own rows. The plant in all four is the same motor,
+with one thing the fit cannot represent: a winding resistance that rises with current, 1% per amp,
+which is what a real winding does and what a linear fit has no term for.
+
+```bash
+python3 -c "from drivelab import loadfamily as lf; print(lf.family_fit_markdown(lf.family_fit_case()))"
+```
+```
+| load family | rows | current range | speed range | R error | Ke error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| propeller | 12 | 0.5 to 6.9 A | 6138 to 22813 rpm | +0.9% | +0.2% |
+| constant | 48 | 1.9 to 12.1 A | 4795 to 23353 rpm | +13.2% | -0.1% |
+| viscous | 48 | 1.9 to 8.1 A | 5300 to 23353 rpm | +9.5% | -0.0% |
+| inertial | 48 | 5.9 to 18.1 A | 3973 to 22898 rpm | +19.5% | -0.4% |
+```
+
+The propeller fit is the best of the four and that is the trap, not the virtue: its rows run from 0.5
+to 6.9 A, so the resistance it recovers is the resistance near that band, +0.9%. The inertia family
+runs to 18 A, where the same winding is 18% more resistive, and a linear fit through those rows lands
+19.5% high. Each family gives the right answer for its own corner of the plane and a different answer
+for the others, which is what a local linearisation does when the physics underneath is not linear.
+
+So the question a propeller-only validation answers is the coverage question, and it can be asked
+directly - fit on propellers, then score the wheel rows and split them by whether they sit inside the
+propeller training range:
+
+```bash
+python3 -c "from drivelab import loadfamily as lf; print(lf.transfer_markdown(lf.transfer_case(r_current_frac_per_a=0.01)))"
+```
+```
+| load family | rows | inside the propeller range | outside it | speed error, inside | speed error, outside |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| constant | 48 | 20 | 28 | 0.13% | 0.63% |
+| viscous | 48 | 30 | 18 | 0.15% | 0.30% |
+| inertial | 48 | 10 | 38 | 0.26% | 1.26% |
+```
+
+Inside the range the propeller-trained model is as good on a wheel as on a propeller, 0.13 to 0.26%,
+because there the model error it cannot see has not moved. Outside it the error grows with how far out
+the row is, and the family that reaches furthest - the inertia at 18 A, where only 10 of its 48 rows
+are inside - is 1.26% against 0.26%, a factor of five for the same model and the same motor.
+
+The numbers are small because the plant error is small: 1% per amp is a modest winding. What the table
+establishes is the shape rather than the size, and the shape is what the real dataset shows at larger
+amplitude - the held-out errors in the fit report are 10.4% inside the training range against 12.6%
+outside it, and the worst group's 184.9% is a group whose own rows disagree rather than one that is
+extrapolating. A wheel is not validated by any of this: it is a family this repository can now
+construct, fit and score, and the claim it supports is the narrow one that the fit is a local
+linearisation and the load family decides which corner it is local to.
+
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
@@ -1288,7 +1344,14 @@ material number for NdFeB, and the motors in this dataset are not characterised 
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
   curve, reverse recovery is not modelled, and the device drop itself is still assumed. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
-- **One load family.** The bench rows are propellers. `R` and `Ke` come from a voltage equation that
+- **One load family, priced.** The bench rows are propellers, and the section above builds the three
+  families this repository does not have and fits each of them: the parameters come back within a
+  couple of percent of the truth on every family when the plant is exactly linear, and within a
+  handful of percent when it is not, but each family's fit lands on the resistance of its own current
+  band - +0.9% on the propeller's 0.5 to 6.9 A against +19.5% on an inertia's 18 A. So the fit is a
+  local linearisation and the load family decides which corner it is local to; a propeller-only
+  validation is a validation of that corner, which is what the original entry said in words and this
+  one says in numbers. `R` and `Ke` come from a voltage equation that
   does not contain the load at all, so the parameters themselves transfer; what does not transfer is
   the validation, because every held-out error here is measured at propeller operating points - high
   current at low speed, current falling as the propeller unloads. A wheel behind a fixed gear sits
@@ -1349,6 +1412,7 @@ Code licence: not chosen yet. Until one is added, the code is not licensed for r
 ```
 drivelab/data.py            dataset loading and cell coercion
 drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
+drivelab/loadfamily.py      a non-propeller load family, and what fitting one does to the other
 drivelab/thermal.py         continuous current and duty cycle from the measured resistance
 drivelab/sensitivity.py     the fit's standard errors pushed through the vehicle simulation
 drivelab/audit.py           which fitted groups are usable, and which bars say so

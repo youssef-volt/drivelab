@@ -1,7 +1,7 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import audit, fit, report, sensitivity, thermal, vehicle
+from drivelab import audit, fit, loadfamily, report, sensitivity, thermal, vehicle
 
 
 def synthetic_rows(R=0.08, Ke=0.006, n=40):
@@ -1724,6 +1724,45 @@ def test_a_hot_magnet_makes_the_car_faster_and_the_numbers_are_the_ones_in_the_r
         assert " ".join(line.split()) in text, line
 
 
+# ---- the load family that is not a propeller ------------------------------------------------
+def test_every_load_family_recovers_the_parameters_it_was_built_from():
+    fam = {r["family"]: r for r in loadfamily.family_fit_case(r_current_frac_per_a=0.0)}
+    assert set(fam) == {"propeller", "constant", "viscous", "inertial"}, fam
+    for name, r in fam.items():
+        # a plant that is exactly the model the fit inverts comes back to within a couple of percent
+        assert abs(r["r_err_pct"]) < 4.0, (name, r)
+        assert abs(r["ke_err_pct"]) < 1.0, (name, r)
+
+
+def test_a_nonlinear_winding_makes_each_family_land_on_its_own_current_band():
+    fam = {r["family"]: r for r in loadfamily.family_fit_case(r_current_frac_per_a=0.01)}
+    # the propeller samples the lowest currents and comes back closest; the inertia the highest and worst
+    assert fam["propeller"]["r_err_pct"] < fam["inertial"]["r_err_pct"], fam
+    assert fam["inertial"]["current_hi_a"] > fam["propeller"]["current_hi_a"] + 10.0, fam
+
+
+def test_the_validation_does_not_transfer_even_where_the_fit_does():
+    rep = loadfamily.transfer_case(r_current_frac_per_a=0.01)
+    rows = {r["family"]: r for r in rep["rows"]}
+    # every wheel family has rows outside the propeller range, and the error there is the larger one
+    for name, r in rows.items():
+        assert r["outside"] > 0, (name, r)
+        if r["err_speed_pct_inside"] is not None and r["err_speed_pct_outside"] is not None:
+            assert r["err_speed_pct_outside"] >= r["err_speed_pct_inside"], (name, r)
+    # and the family that reaches furthest pays the most
+    assert rows["inertial"]["err_speed_pct_outside"] > 3.0 * rows["inertial"]["err_speed_pct_inside"]
+
+
+def test_the_readme_quotes_both_load_family_tables():
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    for line in loadfamily.family_fit_markdown(loadfamily.family_fit_case()).splitlines():
+        assert line in readme, line
+    for line in loadfamily.transfer_markdown(
+            loadfamily.transfer_case(r_current_frac_per_a=0.01)).splitlines():
+        assert line in readme, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
@@ -1731,4 +1770,3 @@ if __name__ == "__main__":
         fn()
         print("ok  ", name)
     print("all %d tests passed" % len(tests))
-
