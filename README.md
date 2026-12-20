@@ -1238,7 +1238,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 121 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 124 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1379,6 +1379,37 @@ extrapolating. A wheel is not validated by any of this: it is a family this repo
 construct, fit and score, and the claim it supports is the narrow one that the fit is a local
 linearisation and the load family decides which corner it is local to.
 
+## What the fit's current error is worth to the car
+
+The current entry in the Limits ends with "read current as a direction, not a value", and the report
+says why: the fit predicts current with a median error of 12.5 A. That is a warning about the fit
+table. What it is worth to the two numbers this package publishes for a car is a separate question,
+and this answers it by moving the current limit the car is simulated against by the error the fit
+actually has, both ways.
+
+```bash
+python3 -c "from drivelab import current; print(current.current_error_markdown(current.current_error_case()))"
+```
+```
+| current limit | top speed | 0-8 m/s | traction-limited to | current at top speed |
+| ---: | ---: | ---: | ---: | ---: |
+| 17.5 A | 33.69 km/h | 0.986 s | 31.96 km/h | 2.5 A |
+| 24.0 A | 33.69 km/h | 0.986 s | 31.96 km/h | 2.5 A |
+| 30.0 A | 33.69 km/h | 0.986 s | 31.96 km/h | 2.5 A |
+| 36.0 A | 33.69 km/h | 0.986 s | 31.96 km/h | 2.5 A |
+| 42.5 A | 33.69 km/h | 0.986 s | 31.96 km/h | 2.5 A |
+```
+
+Across the whole span the top speed and the launch time do not move at all, and the reason is in the
+last two columns rather than in the size of the error: the launch is traction-limited to 31.96 km/h,
+so the tyre is what sets it, and the current at top speed is 2.5 A, far under any limit in the table.
+The current limit never binds on this car, so the fit's current error is worth nothing to its top
+speed or its 0-8 m/s time.
+
+That is the honest reading of the warning: it is about the fit table and about choosing a drive, not
+about the car. Where it would bite is a cell whose launch is current-limited rather than
+traction-limited, and the columns say which one this is rather than leaving the reader to guess.
+
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
@@ -1394,7 +1425,7 @@ linearisation and the load family decides which corner it is local to.
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
-  curve, reverse recovery is not modelled, and the device drop itself is still assumed. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value.
+  curve, reverse recovery is not modelled, and the device drop itself is still assumed. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
 - **One load family, priced.** The bench rows are propellers, and the section above builds the three
   families this repository does not have and fits each of them: the parameters come back within a
   couple of percent of the truth on every family when the plant is exactly linear, and within a
@@ -1464,6 +1495,7 @@ Code licence: not chosen yet. Until one is added, the code is not licensed for r
 drivelab/data.py            dataset loading and cell coercion
 drivelab/fit.py             least-squares motor model, prediction, scoring, prop split
 drivelab/loadfamily.py      a non-propeller load family, and what fitting one does to the other
+drivelab/current.py         what the fit's own current error is worth to the car
 drivelab/thermal.py         continuous current and duty cycle from the measured resistance
 drivelab/sensitivity.py     the fit's standard errors pushed through the vehicle simulation
 drivelab/audit.py           which fitted groups are usable, and which bars say so

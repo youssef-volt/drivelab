@@ -1814,6 +1814,34 @@ def test_the_readme_quotes_the_duty_table():
         assert line in readme, line
 
 
+def test_the_current_limit_does_not_bind_on_this_car():
+    from drivelab import current
+    rep = current.current_error_case()
+    tops = {round(r["top_kmh"], 9) for r in rep["rows"]}
+    times = {r["t10_s"] for r in rep["rows"]}
+    assert len(tops) == 1 and len(times) == 1, (tops, times)
+    # and the mechanism, so the flat answer is not a silent no-op
+    for r in rep["rows"]:
+        assert r["traction_limited"] is True, r
+        assert r["current_at_top_a"] < 0.5 * r["limit_a"], r
+
+
+def test_the_current_case_would_bind_if_the_limit_were_low_enough():
+    from drivelab import current
+    rep = current.current_error_case(errors_a=(-27.0, 0.0))
+    lo, hi = rep["rows"]
+    assert lo["top_kmh"] < hi["top_kmh"] or lo["t10_s"] > hi["t10_s"], (lo, hi)
+
+
+def test_the_readme_quotes_the_current_table():
+    from drivelab import current
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    for line in current.current_error_markdown(current.current_error_case()).splitlines():
+        if line.startswith("|"):
+            assert line in readme, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
