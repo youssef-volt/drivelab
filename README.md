@@ -652,6 +652,40 @@ is a bound rather than a distribution because nobody here measured the shape. In
 spans 36.93 to 38.68 km/h and the 0-10 m/s time 1.308 to 1.426 s, and no unit in 200 misses the
 target.
 
+## The shape inside the tolerance, which the bound does not fix
+
+The paragraph above says the tolerance "is a bound rather than a distribution because nobody here
+measured the shape". That sentence hides two assumptions in one, and they are not worth the same. The
+bound is the one that matters for whether a unit meets the target; the shape inside it decides how
+wide the p5-to-p95 envelope looks. `spread-shape` draws the same 200 units, at the same 10% on R and
+3% on Ke, three ways - uniformly, from a normal truncated at the bound (the shape a screened process
+has), and two-point at the corners, which is what a bound is when nothing is known about the process
+at all:
+
+```bash
+python3 -m drivelab spread-shape --fit results/fit_results.json
+```
+
+```
+| shape inside the tolerance | top speed p5 | p95 | width | 0-10 m/s p5 | p95 | width | units missing the target |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| uniform | 36.93 km/h | 38.68 km/h | 1.76 km/h | 1.308 s | 1.426 s | 0.118 s | 0 of 200 |
+| normal | 37.32 km/h | 38.29 km/h | 0.97 km/h | 1.318 s | 1.384 s | 0.066 s | 0 of 200 |
+| corner | 36.71 km/h | 39.03 km/h | 2.33 km/h | 1.292 s | 1.493 s | 0.201 s | 0 of 200 |
+```
+
+The envelope moves by a factor of 2.4 between the narrowest and the widest shape at the same bound:
+0.97 km/h of top speed and 0.066 s of launch time under the truncated normal, 2.33 km/h and 0.201 s
+with every unit at a corner. So the p5-to-p95 numbers in the section above are a property of the
+uniform draw as much as of the tolerance, and quoting them without the shape was quoting one of three
+answers a factor of two apart.
+
+The verdict does not move at all. No unit in any of the three misses the target speed, because the
+target sits 3 km/h below the worst corner the tolerance allows - and that is the useful separation:
+the bound decides whether the design clears the target, the shape decides how much margin the table
+claims around it. A tolerance quoted with a shape it does not have is a table pretending to a
+precision the process has not been measured to.
+
 That is worth putting next to the other uncertainty in this repository, because the two are different
 in size and in kind. The fit's own standard error is worth about 4% of the top speed on the best motor
 and about 20% on a typical one (`sensitivity`), so the model's uncertainty about the motor is several
@@ -1208,6 +1242,9 @@ python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
 # 3b3. and what spinning up the rotor and the wheels would cost the launch
 python3 -m drivelab inertia --fit results/fit_results.json --rank 0
 
+# 3b4. the unit-to-unit tolerance drawn three ways, which is where results/spread_shape.json comes from
+python3 -m drivelab spread-shape --fit results/fit_results.json --json > results/spread_shape.json
+
 # 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
@@ -1238,7 +1275,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 126 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 130 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1501,7 +1538,7 @@ traction-limited, and the columns say which one this is rather than leaving the 
   acts like 118 g on a 1.2 kg car and costs 9.8% of the 0-10 m/s time, and the top speed does not
   move at all. No datasheet here states a rotor inertia, so the table brackets the guess from 2.5% to
   19.6% instead of asserting one value.
-- **No measured production spread.** One motor's bench data says nothing about another unit of the same model, so `spread` draws units inside an assumed tolerance - 10% on R, 3% on Ke, uniform - and reports the distribution: top speed 36.93 to 38.68 km/h and 0-10 m/s 1.308 to 1.426 s at p5 to p95, with none of 200 units missing the target. The tolerance is the assumption, and the shape of the distribution inside it is not known.
+- **No measured production spread.** One motor's bench data says nothing about another unit of the same model, so `spread` draws units inside an assumed tolerance - 10% on R, 3% on Ke - and reports the distribution: top speed 36.93 to 38.68 km/h and 0-10 m/s 1.308 to 1.426 s at p5 to p95 under a uniform draw, with none of 200 units missing the target. The tolerance is the assumption, and the shape inside it is not measured either: the section above draws it three ways at the same bound and the envelope moves by a factor of 2.4 (0.97 km/h of top speed under a truncated normal, 2.33 km/h with every unit at a corner), while the verdict - no unit misses the target - does not move at all. So the bound decides the verdict and the shape decides the margin quoted around it.
 - **The vehicle is unvalidated.** No real vehicle, no dyno, no track time. 0 to 10 m/s and top
   speed are what the assumptions produce, nothing more. `assumptions` prices them one at a time:
   the top speed moves 1.2% at most, the 0-10 m/s time moves 26% on the traction coefficient alone. `launch`

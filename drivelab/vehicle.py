@@ -588,7 +588,28 @@ def foldback_compare_markdown(rep):
     return "\n".join(lines)
 
 
-def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, **car):
+def _unit_factor(rng, tol_pct, shape):
+    """One unit's multiplier on R or Ke, drawn inside the stated tolerance by the stated shape."""
+    if shape == "uniform":
+        return 1.0 + rng.uniform(-tol_pct, tol_pct)
+    if shape == "normal":
+        # a truncated normal at the tolerance bound: the shape a manufacturing process has when the
+        # bound is a screening limit rather than the process's own edge. Two thirds of the mass lands
+        # inside the bound, so the draw is repeated until it does.
+        for _ in range(1000):
+            draw = rng.normal(0.0, tol_pct / 3.0)
+            if abs(draw) <= tol_pct:
+                return 1.0 + draw
+        return 1.0 + tol_pct
+    if shape == "corner":
+        # every unit at one bound or the other: the worst case the tolerance allows, which is what a
+        # bound is if the process is not known at all
+        return 1.0 + (tol_pct if rng.random() < 0.5 else -tol_pct)
+    raise ValueError("unknown spread shape: %r" % (shape,))
+
+
+def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, shape="uniform",
+           **car):
     """What unit-to-unit variation does to the car, as a distribution rather than a number.
 
     `sensitivity` prices the fit's own standard error: how well the bench data pins R and Ke. This is
@@ -605,8 +626,8 @@ def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, **car
     rng = np.random.default_rng(seed)
     rows = []
     for _ in range(int(n)):
-        fr = 1.0 + rng.uniform(-r_pct, r_pct)
-        fk = 1.0 + rng.uniform(-ke_pct, ke_pct)
+        fr = _unit_factor(rng, r_pct, shape)
+        fk = _unit_factor(rng, ke_pct, shape)
         unit = {"Ke": motor["Ke"] * fk, "R_ohm": motor["R_ohm"] * fr}
         res = simulate(unit, **car)
         rows.append({"r_factor": fr, "ke_factor": fk,
@@ -623,6 +644,7 @@ def spread(motor, n=200, seed=0, r_pct=SPREAD_R_PCT, ke_pct=SPREAD_KE_PCT, **car
 
     nominal = simulate(motor, **car)
     return {"units": int(n), "r_pct": r_pct, "ke_pct": ke_pct, "seed": int(seed),
+            "shape": shape,
             "nominal_top_kmh": nominal["simulated_top_speed_kmh"],
             "nominal_t10_s": nominal["simulated_0_to_target_s"],
             "target_speed_mps": car.get("target_speed_mps", 10.0),
@@ -1275,3 +1297,40 @@ def magnet_markdown(rep) -> str:
         lines.append("| %.0f | %.6f | %.2f km/h | %+.1f%% | %s |" % (
             r["t_winding_c"], r["ke"], r["top_kmh"], r["top_delta_pct"], t10))
     return "\n".join(lines)
+
+SPREAD_SHAPES = ("uniform", "normal", "corner")
+
+
+def spread_shape_table(motor, n=200, seed=0, shapes=SPREAD_SHAPES, r_pct=SPREAD_R_PCT,
+                       ke_pct=SPREAD_KE_PCT, **car):
+    """The same tolerance, three shapes: what the bound buys and what the shape inside it costs.
+
+    The Limits say the tolerance is the assumption "and the shape of the distribution inside it is not
+    known". That is two assumptions in one sentence, and they are not worth the same. This runs the
+    same 200 units at the same bound under a uniform draw, a normal draw truncated at the bound, and a
+    two-point draw at the corners - the last being what a bound is when nothing at all is known about
+    the process.
+    """
+    rows = []
+    for shape in shapes:
+        rep = spread(motor, n=n, seed=seed, r_pct=r_pct, ke_pct=ke_pct, shape=shape, **car)
+        rows.append({
+            "shape": shape,
+            "top_p5": rep["top_kmh"]["p5"], "top_p95": rep["top_kmh"]["p95"],
+            "top_width": rep["top_kmh"]["p95"] - rep["top_kmh"]["p5"],
+            "top_min": rep["top_kmh"]["min"], "top_max": rep["top_kmh"]["max"],
+            "t10_p5": rep["t10_s"]["p5"], "t10_p95": rep["t10_s"]["p95"],
+            "t10_width": rep["t10_s"]["p95"] - rep["t10_s"]["p5"],
+            "miss_target": rep["miss_target"], "units": rep["units"]})
+    return rows
+
+
+def spread_shape_markdown(rows) -> str:
+    out = ["| shape inside the tolerance | top speed p5 | p95 | width | 0-10 m/s p5 | p95 | width | units missing the target |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %.2f km/h | %.2f km/h | %.2f km/h | %.3f s | %.3f s | %.3f s | %d of %d |" % (
+            r["shape"], r["top_p5"], r["top_p95"], r["top_width"], r["t10_p5"], r["t10_p95"],
+            r["t10_width"], r["miss_target"], r["units"]))
+    return "\n".join(out)
+

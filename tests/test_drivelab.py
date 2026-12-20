@@ -1882,6 +1882,56 @@ def test_the_readme_quotes_the_current_table():
             assert line in readme, line
 
 
+# the shape inside the tolerance: the same bound drawn three ways
+_SPREAD_SHAPES_CACHE = {}
+
+
+def _spread_shapes():
+    if "rows" in _SPREAD_SHAPES_CACHE:
+        return _SPREAD_SHAPES_CACHE["rows"]
+    import json
+    from drivelab import vehicle
+    rows = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                      "results", "fit_results.json")))["rows"]
+    best = rows[0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    car = {"battery_v": 11.1, "gear_ratio": 6.0, "wheel_radius_m": 0.035, "mass_kg": 1.2,
+           "current_limit_a": 30.0, "target_speed_mps": 10.0, "t_end": 30.0}
+    _SPREAD_SHAPES_CACHE["rows"] = vehicle.spread_shape_table(motor, n=200, seed=0, **car)
+    return _SPREAD_SHAPES_CACHE["rows"]
+
+
+def test_the_shape_inside_the_tolerance_moves_the_envelope_by_more_than_a_factor_of_two():
+    rows = {r["shape"]: r for r in _spread_shapes()}
+    widths = [r["top_width"] for r in rows.values()]
+    assert max(widths) / min(widths) > 2.0, widths
+    assert rows["normal"]["top_width"] < rows["uniform"]["top_width"] < rows["corner"]["top_width"], widths
+
+
+def test_the_shape_inside_the_tolerance_does_not_move_the_verdict():
+    assert all(r["miss_target"] == 0 for r in _spread_shapes())
+
+
+def test_the_committed_spread_shape_report_is_the_one_the_code_produces():
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    committed = json.load(open(os.path.join(root, "results", "spread_shape.json")))["rows"]
+    fresh = _spread_shapes()
+    assert len(committed) == len(fresh), (len(committed), len(fresh))
+    for a, b in zip(committed, fresh):
+        for key in ("shape", "top_p5", "top_p95", "t10_p5", "t10_p95", "miss_target"):
+            assert abs(a[key] - b[key]) < 1e-9 if isinstance(a[key], float) else a[key] == b[key], (key, a, b)
+
+
+def test_the_readme_quotes_the_spread_shape_table():
+    from drivelab import vehicle
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    for line in vehicle.spread_shape_markdown(_spread_shapes()).splitlines():
+        if line.startswith("|"):
+            assert line in readme, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

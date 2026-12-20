@@ -179,6 +179,24 @@ def cmd_spread(args):
     return rep
 
 
+def cmd_spread_shape(args):
+    """The same unit-to-unit tolerance drawn three ways: what the shape inside the bound is worth."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    car = {"battery_v": args.battery, "gear_ratio": args.gear, "wheel_radius_m": args.wheel,
+           "mass_kg": args.mass, "current_limit_a": args.current,
+           "target_speed_mps": args.target, "t_end": 30.0}
+    rep = vehicle.spread_shape_table(motor, n=args.units, seed=args.seed, r_pct=args.r_tol,
+                                     ke_pct=args.ke_tol, **car)
+    if args.json:
+        print(json.dumps({"rows": rep}, indent=1))
+        return rep
+    print(vehicle.spread_shape_markdown(rep))
+    return rep
+
+
 def cmd_esc_loss(args):
     """What the drive's own losses cost, and where in the run they cost it."""
     with open(args.fit) as fh:
@@ -702,6 +720,22 @@ def build_parser():
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_spread)
 
+    sps = sub.add_parser("spread-shape",
+                         help="the same tolerance drawn three ways: uniform, truncated normal, corners")
+    sps.add_argument("--fit", default="results/fit_results.json")
+    sps.add_argument("--rank", type=int, default=0)
+    sps.add_argument("--battery", type=float, default=11.1)
+    sps.add_argument("--gear", type=float, default=6.0)
+    sps.add_argument("--wheel", type=float, default=0.035)
+    sps.add_argument("--mass", type=float, default=1.2)
+    sps.add_argument("--current", type=float, default=30.0)
+    sps.add_argument("--target", type=float, default=10.0)
+    sps.add_argument("--units", type=int, default=200)
+    sps.add_argument("--seed", type=int, default=0)
+    sps.add_argument("--r-tol", type=float, default=vehicle.SPREAD_R_PCT)
+    sps.add_argument("--ke-tol", type=float, default=vehicle.SPREAD_KE_PCT)
+    sps.add_argument("--json", action="store_true")
+    sps.set_defaults(func=cmd_spread_shape)
     el = sub.add_parser("esc-loss", help="what the drive's own losses cost the car")
     el.add_argument("--fit", default="results/fit_results.json")
     el.add_argument("--rank", type=int, default=0)
