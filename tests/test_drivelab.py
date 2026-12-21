@@ -1,5 +1,5 @@
 """Runnable without pytest: python tests/test_drivelab.py"""
-import math, os, sys
+import json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from drivelab import audit, fit, loadfamily, report, sensitivity, thermal, vehicle
 
@@ -283,6 +283,49 @@ def test_a_worse_thermal_path_overheats_sooner():
     # a worse path also means a lower continuous rating, by 1/sqrt(rth)
     assert bad["continuous_current_a"] < good["continuous_current_a"] / 1.9, (
         good["continuous_current_a"], bad["continuous_current_a"])
+
+
+def test_rotor_node_has_both_limits_exact():
+    # a short air gap puts the magnet on the winding, an infinite one leaves it at ambient
+    tight = vehicle.rotor_node(80.0, 25.0, r_wr_k_per_w=1e-9, r_ra_k_per_w=4.0, r_wa_k_per_w=2.0)
+    loose = vehicle.rotor_node(80.0, 25.0, r_wr_k_per_w=1e9, r_ra_k_per_w=4.0, r_wa_k_per_w=2.0)
+    assert abs(tight["t_rotor_c"] - 80.0) < 1e-6
+    assert abs(loose["t_rotor_c"] - 25.0) < 1e-3
+    # the divider is the rotor's share of the winding's rise, and the parallel path cools the
+    # winding by the ratio of the two resistances
+    node = vehicle.rotor_node(80.0, 25.0, r_wr_k_per_w=1.0, r_ra_k_per_w=4.0, r_wa_k_per_w=2.0)
+    assert abs(node["t_rotor_c"] - (25.0 + 55.0 * 4.0 / 5.0)) < 1e-12
+    assert abs(node["r_eff_k_per_w"] - 1.0 / (1.0 / 2.0 + 1.0 / 5.0)) < 1e-12
+    assert node["winding_scale"] < 1.0
+
+
+def test_rotor_node_moves_the_car_the_right_way():
+    # the repo's own fitted motor, so the table this builds is the one the README quotes
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "fit_results.json")) as fh:
+        best = json.load(fh)["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.rotor_node_rows(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                                  current_limit_a=30.0, target_speed_mps=10.0, mass_kg=6.0,
+                                  grade_pct=0.0, t_end=180.0, foldback=True)
+    rows = rep["rows"]
+    # the worst case is the hottest magnet, the lowest Ke and the fastest car
+    assert rows[0]["t_rotor_c"] == rep["winding_peak_c"]
+    assert rows[0]["top_kmh"] == max(r["top_kmh"] for r in rows)
+    assert rows[0]["t10_s"] == min(r["t10_s"] for r in rows)
+    # and every step towards a cooler magnet is monotone in all three
+    finite = [r for r in rows if r["r_wr_k_per_w"] != float("inf")]
+    for a, b in zip(finite, finite[1:]):
+        assert b["t_rotor_c"] < a["t_rotor_c"]
+        assert b["ke"] > a["ke"]
+        assert b["top_kmh"] < a["top_kmh"]
+        assert b["t10_s"] > a["t10_s"]
+    # the worst case is worth more than nothing but not a lot: the whole spread is under 2 km/h
+    assert 0.5 < rows[0]["top_kmh"] - rows[-1]["top_kmh"] < 2.0
+    text = open(os.path.join(root, "README.md")).read()
+    for line in vehicle.rotor_node_markdown(rep).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
 
 
 def test_range_split_tells_interpolation_from_extrapolation():

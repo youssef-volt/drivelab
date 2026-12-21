@@ -125,6 +125,24 @@ def cmd_magnet(args):
     print(vehicle.magnet_markdown(rep))
 
 
+def cmd_rotor_node(args):
+    """Where the magnet sits when the rotor has a path of its own."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    rep = vehicle.rotor_node_rows(
+        motor, battery_v=args.battery, gear_ratio=args.gear, wheel_radius_m=args.wheel,
+        current_limit_a=args.current, target_speed_mps=args.target, mass_kg=6.0, grade_pct=0.0,
+        t_end=180.0, foldback=True)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return
+    print("the run's winding peak was %.1f C" % rep["winding_peak_c"])
+    print(vehicle.rotor_node_markdown(rep))
+    return
+
+
 def cmd_magnet_coupled(args):
     """The magnet at the winding's own temperature, and the run where nothing stops it."""
     with open(args.fit) as fh:
@@ -893,6 +911,18 @@ def build_parser():
     mc.add_argument("--target", type=float, default=10.0)
     mc.add_argument("--json", action="store_true")
     mc.set_defaults(func=cmd_magnet_coupled)
+
+    rn = sub.add_parser("rotor-node",
+                        help="where the magnet sits when the rotor has a thermal path of its own")
+    rn.add_argument("--fit", default="results/fit_results.json")
+    rn.add_argument("--rank", type=int, default=0)
+    rn.add_argument("--battery", type=float, default=11.1)
+    rn.add_argument("--gear", type=float, default=6.0)
+    rn.add_argument("--wheel", type=float, default=0.035)
+    rn.add_argument("--current", type=float, default=30.0)
+    rn.add_argument("--target", type=float, default=10.0)
+    rn.add_argument("--json", action="store_true")
+    rn.set_defaults(func=cmd_rotor_node)
 
     s = sub.add_parser("sim", help="simulate a vehicle from a fitted motor")
     s.add_argument("--fit", default="results/fit_results.json")

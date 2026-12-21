@@ -1425,6 +1425,86 @@ def magnet_coupled_case(motor: dict, thermal: dict | None = None, iterations: in
             "converged": abs(rows[-1]["winding_peak_c"] - rows[-1]["t_magnet_c"]) < tol_c}
 
 
+def rotor_node(t_winding_c: float, t_amb_c: float = 25.0, r_wr_k_per_w: float = 1.0,
+               r_ra_k_per_w: float = 4.0, r_wa_k_per_w: float = 2.0) -> dict:
+    """Where the magnet actually sits when the rotor has a path of its own.
+
+    The Limits say this package has no rotor node, and `magnet-coupled` therefore puts the magnet at
+    the winding's own peak temperature - the worst case, a rotor with no cooling path at all. A rotor
+    that has one sits cooler, and the divider is closed form. The winding's heat leaves along two
+    paths in parallel: through the stator to ambient, ``r_wa``, and across the air gap to the rotor,
+    ``r_wr``, from where it leaves through ``r_ra``. So
+
+        T_r - T_a = (T_w - T_a) * r_ra / (r_wr + r_ra)
+
+    and the same parallel path also cools the winding, by ``r_eff / r_wa`` with
+    ``r_eff = 1 / (1/r_wa + 1/(r_wr + r_ra))``. Both limits are exact: a short air gap puts the
+    magnet on the winding, an infinite one leaves it at ambient.
+
+    What this is not: the rotor's own loss is not in it. The rotor has no source here, only the
+    winding's heat arriving through the gap, and a real rotor's eddy and windage loss would put it
+    above this divider. It is the other end of the worst case, not the answer.
+    """
+    r_series = r_wr_k_per_w + r_ra_k_per_w
+    r_eff = 1.0 / (1.0 / r_wa_k_per_w + 1.0 / r_series)
+    share = r_ra_k_per_w / r_series
+    return {"t_winding_c": t_winding_c, "t_amb_c": t_amb_c,
+            "t_rotor_c": t_amb_c + (t_winding_c - t_amb_c) * share,
+            "rotor_share": share, "r_eff_k_per_w": r_eff,
+            "winding_scale": r_eff / r_wa_k_per_w}
+
+
+def rotor_node_rows(motor: dict, thermal: dict | None = None, **sim_kwargs) -> dict:
+    """The worst case, the divider, and what each does to the car.
+
+    The winding peak comes from the repo's own coupled run, so nothing here is an assumed
+    temperature: the run says how hot the winding got, and the two rotor paths say what fraction of
+    that the magnet sees.
+    """
+    th = dict(thermal or THERMAL_DEFAULT)
+    coupled = magnet_coupled_case(motor, thermal=th, **sim_kwargs)
+    t_w = coupled["rows"][-1]["winding_peak_c"]
+    ke_cold = motor["Ke"]
+    rows = []
+    for name, r_wr in (("no rotor path (the worst case)", 0.0), ("air gap, 1 K/W", 1.0),
+                       ("insulated shaft, 4 K/W", 4.0), ("no path at all", float("inf"))):
+        if r_wr == 0.0:
+            t_r = t_w
+            share, scale = 1.0, 1.0
+        elif math.isinf(r_wr):
+            t_r = th["t_amb_c"]
+            share, scale = 0.0, 0.0
+        else:
+            node = rotor_node(t_w, th["t_amb_c"], r_wr_k_per_w=r_wr,
+                              r_wa_k_per_w=th["rth_k_per_w"])
+            t_r, share, scale = node["t_rotor_c"], node["rotor_share"], node["winding_scale"]
+        m = dict(motor)
+        m["Ke"] = ke_at(ke_cold, t_r)
+        out = simulate(m, thermal=th, **sim_kwargs)
+        rows.append({"path": name, "r_wr_k_per_w": r_wr, "t_rotor_c": t_r,
+                     "rotor_share": share, "ke": m["Ke"],
+                     "top_kmh": out["simulated_top_speed_kmh"],
+                     "t10_s": out["simulated_0_to_target_s"],
+                     "winding_scale": scale})
+    worst = rows[0]
+    for r in rows:
+        r["top_kmh_vs_worst"] = r["top_kmh"] - worst["top_kmh"]
+        r["t10_s_vs_worst"] = r["t10_s"] - worst["t10_s"]
+    return {"rows": rows, "winding_peak_c": t_w, "thermal": th,
+            "cold_top_kmh": coupled["cold_magnet_top_kmh"]}
+
+
+def rotor_node_markdown(rep) -> str:
+    out = ["| rotor path | rotor at | Ke | top speed | vs worst | 0 to 10 m/s | vs worst |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        path = r["path"] if not math.isinf(r["r_wr_k_per_w"]) else "no path at all"
+        out.append("| %s | %.1f C | %.6f | %.2f km/h | %+.2f | %.3f s | %+.3f |" % (
+            path, r["t_rotor_c"], r["ke"], r["top_kmh"], r["top_kmh_vs_worst"],
+            r["t10_s"], r["t10_s_vs_worst"]))
+    return "\n".join(out)
+
+
 def magnet_coupled_table(motor: dict, **sim_kwargs) -> dict:
     """Two runs of the coupled magnet: one the protection holds, one it does not.
 

@@ -1283,7 +1283,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 136 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 138 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1393,6 +1393,43 @@ effects together are worth more than either alone: the top speed goes 37.22 to 3
 the 0-10 m/s time 4.42 to 3.85 s, -12.8%. The cold-magnet-with-a-hot-winding model this repository
 used until now overstates the launch time by 13%, and the magnet-only table overstates the speed gain
 because it puts the magnet at 120 C while the winding in this run never passes 62.
+
+## The other end of that worst case: a rotor with a path of its own
+
+The coupled table above puts the magnet at the winding's own temperature because this package has no
+rotor node. That is one end of the range, and it is the hot end. The winding's heat actually leaves
+along two paths in parallel: through the stator to ambient, `R_wa`, and across the air gap to the
+rotor, `R_wr`, from where it leaves through `R_ra`. The rotor's share of the winding's rise is a
+divider,
+
+```
+T_r - T_a = (T_w - T_a) * R_ra / (R_wr + R_ra)
+```
+
+so `rotor-node` takes the winding peak the coupled run already produced and asks where the magnet
+sits for four paths, then runs the car at each.
+
+```bash
+python3 -m drivelab rotor-node --fit results/fit_results.json --rank 0
+```
+```
+<!-- rotor-node:start -->
+| rotor path | rotor at | Ke | top speed | vs worst | 0 to 10 m/s | vs worst |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| no rotor path (the worst case) | 61.6 C | 0.005603 | 38.50 km/h | +0.00 | 3.852 s | +0.000 |
+| air gap, 1 K/W | 54.3 C | 0.005650 | 38.24 km/h | -0.26 | 3.924 s | +0.072 |
+| insulated shaft, 4 K/W | 43.3 C | 0.005720 | 37.85 km/h | -0.65 | 4.061 s | +0.209 |
+| no path at all | 25.0 C | 0.005838 | 37.22 km/h | -1.28 | 4.416 s | +0.564 |
+<!-- rotor-node:end -->
+```
+
+The whole range is 1.28 km/h and 0.56 s wide, and it brackets the answer rather than settling it: the
+worst case is 3.3% optimistic on top speed against a rotor with no path at all, and an air gap of
+1 K/W - a plausible small outrunner - sits 0.26 km/h into that. Two things this does not do. The
+rotor has no loss source of its own here, only the winding's heat arriving through the gap, so a real
+rotor's eddy and windage loss would put it above this divider. And the divider's parallel path would
+also cool the winding, by `R_eff / R_wa` - 0.71 at 1 K/W - which is not priced in the coupled table
+above because that table is what the committed numbers use.
 
 The second case is the one worth keeping. Take the protection away and put the same car on a 30%
 climb:
@@ -1508,9 +1545,14 @@ traction-limited, and the columns say which one this is rather than leaving the 
   `magnet` prices it with the resistance held cold: at 120 C the same car reaches 41.48 km/h against
   37.83, and 10 m/s in 1.28 s against 1.34. It is not a rotor node: `magnet-coupled` assumes the
   magnet sits at the winding's own temperature and iterates, which converges in three passes at 61.6 C
-  on the 6 kg car and is worth +3.4% of the top speed and -12.8% of the 0-10 time together. There is
-  still no demagnetisation limit and no rotor thermal node: with the protection off, the same
-  iteration runs to 536 C and zero speed, which is the model reporting its own missing limit.
+  on the 6 kg car and is worth +3.4% of the top speed and -12.8% of the 0-10 time together. That is
+  the hot end of the range, and the section above prices the cold end: `rotor-node` gives the rotor a
+  path of its own, a divider across the air gap, and the whole span between the two ends is 1.28 km/h
+  and 0.56 s on that car. It is still not a rotor node with a source in it - the rotor's own eddy and
+  windage loss is absent, so a real rotor sits above the divider - and the parallel path that cools
+  the rotor would also cool the winding, which the coupled table does not take. There is still no
+  demagnetisation limit: with the protection off, the same iteration runs to 536 C and zero speed,
+  which is the model reporting its own missing limit.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own
