@@ -887,8 +887,17 @@ def switching_duty_markdown(rep):
 ESC_RDS_ON_OHM = 0.004
 
 
+#: a diode is a drop and a slope, not a drop: forward voltage at zero current and the resistance
+#: behind it. All three are assumed, like every number in this file - a silicon body diode, a
+#: Schottky in parallel with it, and a slow IGBT-class device.
+DIODE_DEVICES = (("silicon body diode", 0.7, 0.005),
+                 ("Schottky", 0.35, 0.008),
+                 ("IGBT-class", 1.1, 0.020))
+
+
 def drive_loss_at_duty(i_mean_a, duty, v_bus, f_switch_hz=20000.0, t_switch_s=60e-9,
-                       rds_on_ohm=ESC_RDS_ON_OHM, diode_v=None, ripple_frac=RIPPLE_FRAC):
+                       rds_on_ohm=ESC_RDS_ON_OHM, diode_v=None, ripple_frac=RIPPLE_FRAC,
+                       diode_rd_ohm=0.0):
     """The drive's losses at one operating point, and the one that does not scale with the power.
 
     The switching loss is ``ESC_LEGS f t V (|i_lo| + |i_hi|)``: it depends on the current and the
@@ -912,13 +921,91 @@ def drive_loss_at_duty(i_mean_a, duty, v_bus, f_switch_hz=20000.0, t_switch_s=60
     e = switching_edges(i_mean_a, ripple_frac * i_mean_a, duty)
     p_switch = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * e["edge_current_sum_a"]
     p_cond = i_mean_a * i_mean_a * rds_on_ohm
-    p_diode = diode_v * i_mean_a * (1.0 - duty) if diode_v else 0.0
+    # the diode's drop is a curve: v0 + rd I. The slope is a resistance in the path for (1 - D) of
+    # the period, which is the half of the loss the constant-drop model cannot see.
+    p_diode = ((diode_v + diode_rd_ohm * abs(i_mean_a)) * i_mean_a * (1.0 - duty)
+               if diode_v else 0.0)
     p_through = v_bus * i_mean_a * duty
     loss = p_switch + p_cond + p_diode
     return {"duty": duty, "i_mean_a": i_mean_a, "v_bus": v_bus,
             "p_through_w": p_through, "p_switch_w": p_switch, "p_cond_w": p_cond,
             "p_diode_w": p_diode, "p_loss_w": loss,
             "efficiency": p_through / (p_through + loss) if p_through > 0 else 0.0}
+
+
+def diode_curve_sweep(devices=DIODE_DEVICES, currents=(2.5, 30.0), duty=0.1, v_bus=11.1,
+                      f_switch_hz=20000.0, t_switch_s=60e-9, rds_on_ohm=ESC_RDS_ON_OHM,
+                      ripple_frac=RIPPLE_FRAC):
+    """What the diode's slope is worth, on the non-synchronous bridge and on the dead interval.
+
+    The Limits say the drop is a constant rather than a curve. A real device is ``v0 + rd I``, and the
+    two halves land in different places: the intercept is the constant drop the model already has,
+    and the slope is a resistance in the path for ``1 - D`` of the period - which is a resistance the
+    bridge model has no other way to express, because its own is there all period.
+
+    The comparison is the same operating point twice, once with the constant the repository publishes
+    and once with the curve, so the column that matters is the error the constant makes.
+    """
+    rows = []
+    for name, v0, rd in devices:
+        for i_mean in currents:
+            flat = drive_loss_at_duty(i_mean, duty, v_bus, f_switch_hz, t_switch_s, rds_on_ohm,
+                                      v0, ripple_frac)
+            curve = drive_loss_at_duty(i_mean, duty, v_bus, f_switch_hz, t_switch_s, rds_on_ohm,
+                                       v0, ripple_frac, diode_rd_ohm=rd)
+            rows.append({
+                "device": name, "v0_v": v0, "rd_ohm": rd, "i_mean_a": i_mean, "duty": duty,
+                "v_bus": v_bus,
+                "p_diode_flat_w": flat["p_diode_w"], "p_diode_curve_w": curve["p_diode_w"],
+                "error_pct": 100.0 * (curve["p_diode_w"] / flat["p_diode_w"] - 1.0),
+                "efficiency_flat": flat["efficiency"], "efficiency_curve": curve["efficiency"],
+                "efficiency_error_points": 100.0 * (curve["efficiency"] - flat["efficiency"]),
+                "dead_time_drop_v": dead_time_drop_v(v0, DEAD_TIME_S, f_switch_hz),
+                "dead_time_slope_ohm": 2.0 * DEAD_TIME_S * f_switch_hz * rd,
+            })
+    return rows
+
+
+def diode_curve_markdown(rows):
+    import textwrap
+    out = ["| device | forward drop | slope | current | diode loss, constant drop | diode loss, curve | the constant is | efficiency, constant | efficiency, curve |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %.2f V | %.0f mOhm | %.1f A | %.2f W | %.2f W | %+.1f%% | %.2f%% | %.2f%% |" % (
+            r["device"], r["v0_v"], 1000.0 * r["rd_ohm"], r["i_mean_a"],
+            r["p_diode_flat_w"], r["p_diode_curve_w"], r["error_pct"],
+            100.0 * r["efficiency_flat"], 100.0 * r["efficiency_curve"]))
+    out.append("")
+    heavy = [r for r in rows if r["i_mean_a"] == max(x["i_mean_a"] for x in rows)]
+    light = [r for r in rows if r["i_mean_a"] == min(x["i_mean_a"] for x in rows)]
+    worst = max(rows, key=lambda r: r["error_pct"])
+    out.append(textwrap.fill(
+        "At %.0f A and a tenth duty the constant drop understates the non-synchronous bridge's "
+        "diode loss by %.1f%% on the %s - %.2f W against %.2f - and the efficiency by %.1f points, "
+        "%.2f%% against %.2f%%. At %.1f A the same slope is worth %.1f%%, because a resistance needs "
+        "a current to be a loss. So the constant-drop model is not conservative: it is exact at zero "
+        "current and increasingly optimistic as the drive works harder, which is the opposite of the "
+        "way the other assumed numbers in this file fail." % (
+            worst["i_mean_a"], worst["error_pct"], worst["device"], worst["p_diode_flat_w"],
+            worst["p_diode_curve_w"], abs(worst["efficiency_error_points"]),
+            100.0 * worst["efficiency_flat"], 100.0 * worst["efficiency_curve"],
+            light[0]["i_mean_a"], light[0]["error_pct"]), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "On the dead interval the same slope is worth almost nothing, and for a reason the table "
+        "gives: the diode carries the current for only %.0f%% of the period, so on the %s its slope "
+        "arrives as %.2f mOhm of series resistance against a bridge whose own is %.0f mOhm. The "
+        "dead-time row the drive section publishes is the intercept, and the intercept is %.0f%% of "
+        "the whole curve at this switching frequency. That is the difference between the two places "
+        "the diode appears: one is in the path for a tenth of a period, the other for nine tenths of "
+        "it." % (
+            100.0 * 2.0 * DEAD_TIME_S * 20000.0, worst["device"],
+            1000.0 * worst["dead_time_slope_ohm"],
+            1000.0 * ESC_RDS_ON_OHM,
+            100.0 * worst["dead_time_drop_v"] / (worst["dead_time_drop_v"]
+                                                 + worst["dead_time_slope_ohm"] * worst["i_mean_a"])),
+        width=92))
+    return "\n".join(out)
 
 
 def drive_duty_table(i_mean_a=30.0, duties=(0.1, 0.3, 0.5, 0.7, 0.9), v_bus=11.1,

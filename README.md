@@ -1275,7 +1275,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 135 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 136 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1508,8 +1508,12 @@ traction-limited, and the columns say which one this is rather than leaving the 
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
-  `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
-  curve, and the device drop itself is still assumed. Reverse recovery is priced in the section below (`python3 -m drivelab qrr`): it is the same edge loss with `Qrr / I` added to the edge time, worth 2.7% of the edge loss at 30 A on a 50 nC device and 25% of it at 2.5 A, because the overlap falls with the current and the recovery does not. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
+  `esc-loss`. That is dead time's conduction and nothing else, and the device drop itself is still
+  assumed. The drop is a curve rather than a constant in the section below
+  (`diode_curve_sweep`): the intercept is what the dead-time row charges, the slope is a resistance
+  in the path for `1 - D` of the period, and on a non-synchronous bridge at 30 A and a tenth duty
+  the constant understates the diode's loss by 68.6% and the efficiency by 8 points. On the dead
+  interval the slope is worth 0.32 mOhm, which is why the constant is the whole of that row. Reverse recovery is priced in the section below (`python3 -m drivelab qrr`): it is the same edge loss with `Qrr / I` added to the edge time, worth 2.7% of the edge loss at 30 A on a 50 nC device and 25% of it at 2.5 A, because the overlap falls with the current and the recovery does not. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
 - **One load family, priced.** The bench rows are propellers, and the section above builds the three
   families this repository does not have and fits each of them: the parameters come back within a
   couple of percent of the truth on every family when the plant is exactly linear, and within a
@@ -1601,6 +1605,50 @@ the two cross at 0.8 A - below that the diodes are the larger half of every edge
 the current a car spends most of its time at. None of it is in the car numbers unless the
 switch model is asked for, and the device drop is still assumed.
 ```
+
+## The diode's drop is a curve, and the constant is optimistic where it matters
+
+The Limits say the diode's drop is a constant rather than a curve. A real device is `v0 + rd I`, and
+the two halves land in different places. The intercept is the constant the drive section already
+charges. The slope is a resistance in the path for however long that diode conducts - and on the
+non-synchronous bridge it conducts for `1 - D` of the period, which is most of it at part throttle,
+while the bridge's own resistance is there all period. So the curve adds a duty-dependent resistance
+the model has no other way to express.
+
+Three assumed devices - a silicon body diode, a Schottky in parallel with one, and a slow IGBT-class
+part - at a tenth duty and at the two currents this repository's car actually runs at:
+
+```bash
+python3 -c "from drivelab import vehicle; print(vehicle.diode_curve_markdown(vehicle.diode_curve_sweep()))"
+```
+| device | forward drop | slope | current | diode loss, constant drop | diode loss, curve | the constant is | efficiency, constant | efficiency, curve |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| silicon body diode | 0.70 V | 5 mOhm | 2.5 A | 1.57 W | 1.60 W | +1.8% | 60.66% | 60.29% |
+| silicon body diode | 0.70 V | 5 mOhm | 30.0 A | 18.90 W | 22.95 W | +21.4% | 57.22% | 53.50% |
+| Schottky | 0.35 V | 8 mOhm | 2.5 A | 0.79 W | 0.83 W | +5.7% | 73.27% | 72.41% |
+| Schottky | 0.35 V | 8 mOhm | 30.0 A | 9.45 W | 15.93 W | +68.6% | 68.31% | 60.30% |
+| IGBT-class | 1.10 V | 20 mOhm | 2.5 A | 2.48 W | 2.59 W | +4.5% | 50.69% | 49.67% |
+| IGBT-class | 1.10 V | 20 mOhm | 30.0 A | 29.70 W | 45.90 W | +54.5% | 48.26% | 39.09% |
+
+At 30 A and a tenth duty the constant drop understates the non-synchronous bridge's diode
+loss by 68.6% on the Schottky - 9.45 W against 15.93 - and the efficiency by 8.0 points,
+68.31% against 60.30%. At 2.5 A the same slope is worth 1.8%, because a resistance needs a
+current to be a loss. So the constant-drop model is not conservative: it is exact at zero
+current and increasingly optimistic as the drive works harder, which is the opposite of the
+way the other assumed numbers in this file fail.
+
+On the dead interval the same slope is worth almost nothing, and for a reason the table
+gives: the diode carries the current for only 4% of the period, so on the Schottky its slope
+arrives as 0.32 mOhm of series resistance against a bridge whose own is 4 mOhm. The dead-
+time row the drive section publishes is the intercept, and the intercept is 59% of the whole
+curve at this switching frequency. That is the difference between the two places the diode
+appears: one is in the path for a tenth of a period, the other for nine tenths of it.
+
+The conclusion is one the other assumed numbers in this file do not have: the constant-drop model is
+exact at zero current and grows optimistic as the drive works harder. On the dead interval, which is
+the other place a diode appears, the same slope is worth a third of a milliohm, because the diode is
+in the path for 4% of the period rather than 90% - and the dead-time row the drive section publishes
+is the intercept, which is the whole of that row at this switching frequency.
 
 ## Data and licence
 

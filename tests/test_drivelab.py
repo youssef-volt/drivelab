@@ -1967,6 +1967,30 @@ def test_the_readme_quotes_the_recovery_tables():
             assert line in text, line
 
 
+def test_the_diode_curve_is_priced_where_it_is_not_a_constant():
+    """A diode is v0 + rd I. The intercept is the published row; the slope is the one it cannot see."""
+    rows = vehicle.diode_curve_sweep()
+    by = {(r["device"], r["i_mean_a"]): r for r in rows}
+    # the curve is the constant plus rd I^2 (1 - D), which is the closed form it has to match
+    for r in rows:
+        closed = (r["p_diode_flat_w"] + r["rd_ohm"] * r["i_mean_a"] ** 2 * (1.0 - r["duty"]))
+        assert abs(closed - r["p_diode_curve_w"]) < 1e-9, (r["device"], r["i_mean_a"])
+    # zero slope is the constant model, exactly
+    flat = vehicle.drive_loss_at_duty(30.0, 0.1, 11.1, diode_v=0.7)
+    curved = vehicle.drive_loss_at_duty(30.0, 0.1, 11.1, diode_v=0.7, diode_rd_ohm=0.0)
+    assert flat["p_diode_w"] == curved["p_diode_w"] == 0.7 * 30.0 * 0.9
+    # and the slope bites with the current, not without it: the error grows with the load
+    assert by[("silicon body diode", 30.0)]["error_pct"] > 10.0
+    assert by[("silicon body diode", 2.5)]["error_pct"] < 3.0
+    # on the dead interval the same slope is a fraction of a milliohm, which is why the row stands
+    assert all(r["dead_time_slope_ohm"] < 0.001 for r in rows)
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in vehicle.diode_curve_markdown(rows).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
