@@ -237,6 +237,22 @@ def cmd_esc_loss(args):
     return rep
 
 
+def cmd_qrr(args):
+    """Reverse recovery: the half of the edge loss that does not fall with the current."""
+    rep = vehicle.qrr_table(qrrs=tuple(args.qrr), i_mean_a=args.current,
+                            f_switch_hz=args.switch_hz_edges, t_switch_s=args.switch_s,
+                            v_bus=args.battery)
+    cur = vehicle.qrr_current_table(qrr_c=args.qrr[2] if len(args.qrr) > 2 else 50e-9,
+                                    currents=tuple(args.currents),
+                                    f_switch_hz=args.switch_hz_edges, t_switch_s=args.switch_s,
+                                    v_bus=args.battery)
+    if args.json:
+        print(json.dumps({"table": rep, "currents": cur}, indent=1))
+        return rep
+    print(vehicle.qrr_markdown(rep, cur))
+    return rep
+
+
 def cmd_esc_duty(args):
     """The drive's losses across the duty range, where the loss and the power part company."""
     rep = vehicle.drive_duty_table(i_mean_a=args.current, duties=tuple(args.duty),
@@ -773,6 +789,17 @@ def build_parser():
     el.add_argument("--json", action="store_true")
     el.set_defaults(func=cmd_esc_loss)
 
+    qr = sub.add_parser("qrr", help="reverse recovery, the edge loss that does not fall with the current")
+    qr.add_argument("--qrr", type=float, nargs="+", default=[0.0, 25e-9, 50e-9, 100e-9, 200e-9],
+                    help="recovery charges to price, coulomb")
+    qr.add_argument("--current", type=float, default=30.0, help="mean current for the first table, A")
+    qr.add_argument("--currents", type=float, nargs="+", default=[1.0, 2.5, 5.0, 10.0, 30.0],
+                    help="currents for the second table, A")
+    qr.add_argument("--switch-hz-edges", type=float, default=20000.0)
+    qr.add_argument("--switch-s", type=float, default=60e-9)
+    qr.add_argument("--battery", type=float, default=11.1)
+    qr.add_argument("--json", action="store_true")
+    qr.set_defaults(func=cmd_qrr)
     ed = sub.add_parser("esc-duty", help="the drive's losses across the duty range")
     ed.add_argument("--current", type=float, default=30.0)
     ed.add_argument("--battery", type=float, default=11.1)

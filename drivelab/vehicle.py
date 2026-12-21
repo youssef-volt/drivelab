@@ -747,6 +747,82 @@ def dead_time_drop_v(diode_v=DIODE_DROP_V, t_dead_s=DEAD_TIME_S, f_switch_hz=200
     return diode_v * 2.0 * t_dead_s * f_switch_hz
 
 
+#: reverse recovery charges to price the bridge at, coulomb. 25 nC is a small MOSFET's, 200 nC a
+#: big one's; assumed, like every other number in this file.
+QRR_CHARGES = (0.0, 25e-9, 50e-9, 100e-9, 200e-9)
+
+
+def equivalent_edge_time_s(t_switch_s, qrr_c=0.0, i_mean_a=None):
+    """The edge time a recovery charge is worth, seconds: ``t + Qrr / I``.
+
+    Every edge burns ``V I t`` in the overlap and hands ``V Qrr`` to the diode that was conducting.
+    Both are proportional to the bus voltage and to the frequency, so recovery is not a new term in
+    the loss: it is the same term with an edge time that grows as the current falls. That is the
+    whole difference between them - the overlap loss vanishes with the load and the recovery loss
+    does not, so a bridge idling at a few amps pays for its diodes at the rate it pays at thirty.
+    """
+    if qrr_c and not i_mean_a:
+        raise ValueError("a recovery charge needs a current to be worth an edge time")
+    return t_switch_s + (qrr_c / i_mean_a if qrr_c else 0.0)
+
+
+def qrr_table(qrrs=QRR_CHARGES, i_mean_a=30.0, f_switch_hz=20000.0, t_switch_s=60e-9,
+              v_bus=11.1):
+    """Switching loss against reverse recovery, at one mean current."""
+    rows = []
+    for qrr in qrrs:
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * i_mean_a
+        p_rr = ESC_LEGS * f_switch_hz * qrr * v_bus
+        rows.append({"qrr_c": qrr, "switching_w": p_sw, "recovery_w": p_rr,
+                     "total_w": p_sw + p_rr,
+                     "share_pct": 100.0 * p_rr / (p_sw + p_rr),
+                     "edge_time_s": equivalent_edge_time_s(t_switch_s, qrr, i_mean_a)})
+    return {"i_mean_a": i_mean_a, "f_switch_hz": f_switch_hz, "t_switch_s": t_switch_s,
+            "v_bus": v_bus, "rows": rows}
+
+
+def qrr_current_table(qrr_c=50e-9, currents=(1.0, 2.5, 5.0, 10.0, 30.0), f_switch_hz=20000.0,
+                       t_switch_s=60e-9, v_bus=11.1):
+    """The same bridge at one recovery charge, from idle to full current: where it crosses over."""
+    rows = []
+    for i in currents:
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * i
+        p_rr = ESC_LEGS * f_switch_hz * qrr_c * v_bus
+        rows.append({"i_mean_a": i, "switching_w": p_sw, "recovery_w": p_rr,
+                     "total_w": p_sw + p_rr,
+                     "share_pct": 100.0 * p_rr / (p_sw + p_rr)})
+    return {"qrr_c": qrr_c, "f_switch_hz": f_switch_hz, "t_switch_s": t_switch_s,
+            "v_bus": v_bus, "crossover_a": qrr_c / t_switch_s, "rows": rows}
+
+
+def qrr_markdown(rep, current_rep):
+    lines = ["| recovery charge | switching loss | recovery loss | total | recovery's share | equivalent edge time |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f nC | %.2f W | %.2f W | %.2f W | %.1f%% | %.0f ns |" % (
+            1e9 * r["qrr_c"], r["switching_w"], r["recovery_w"], r["total_w"],
+            r["share_pct"], 1e9 * r["edge_time_s"]))
+    lines.append("")
+    lines.append("| mean current | switching loss | recovery loss | total | recovery's share |")
+    lines.append("| ---: | ---: | ---: | ---: | ---: |")
+    for r in current_rep["rows"]:
+        lines.append("| %.1f A | %.2f W | %.2f W | %.2f W | %.1f%% |" % (
+            r["i_mean_a"], r["switching_w"], r["recovery_w"], r["total_w"], r["share_pct"]))
+    lines.append("")
+    last = rep["rows"][-1]
+    lines.append(textwrap.fill(
+        "At %.0f A a %.0f nC diode is worth %.2f W against the overlap's %.2f W, %.1f%% of the edge "
+        "loss, and the two are the same term with an edge time of %.0f ns instead of %.0f. The second "
+        "table is why that matters: the overlap loss falls with the current and the recovery loss does "
+        "not, so the two cross at %.1f A - below that the diodes are the larger half of every edge, "
+        "which is the current a car spends most of its time at. None of it is in the car numbers "
+        "unless the switch model is asked for, and the device drop is still assumed." % (
+            rep["i_mean_a"], 1e9 * last["qrr_c"], last["recovery_w"], last["switching_w"],
+            last["share_pct"], 1e9 * last["edge_time_s"], 1e9 * rep["t_switch_s"],
+            current_rep["crossover_a"]), width=92))
+    return "\n".join(lines)
+
+
 #: conduction resistances to price the drive at, ohm. 4 mOhm is two 2 mOhm devices in the path, which
 #: is a plausible 30 A bridge; assumed, like everything else here.
 ESC_RESISTANCES = (0.002, 0.004, 0.008)

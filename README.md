@@ -1275,7 +1275,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 130 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 135 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1509,7 +1509,7 @@ traction-limited, and the columns say which one this is rather than leaving the 
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else: the drop is a constant rather than a
-  curve, reverse recovery is not modelled, and the device drop itself is still assumed. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
+  curve, and the device drop itself is still assumed. Reverse recovery is priced in the section below (`python3 -m drivelab qrr`): it is the same edge loss with `Qrr / I` added to the edge time, worth 2.7% of the edge loss at 30 A on a 50 nC device and 25% of it at 2.5 A, because the overlap falls with the current and the recovery does not. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
 - **One load family, priced.** The bench rows are propellers, and the section above builds the three
   families this repository does not have and fits each of them: the parameters come back within a
   couple of percent of the truth on every family when the plant is exactly linear, and within a
@@ -1566,6 +1566,41 @@ traction-limited, and the columns say which one this is rather than leaving the 
   are the instantaneous clamp. The response time is what lets the winding past the limit: on the
   30 A, 30% grade, 6 kg run above, the clamp peaks at 120.0 C, a 2 s protection at 123.0 C and a 5 s
   one at 125.8 C, and all three settle at the same 14.7 A rating. `--foldback-tau 2` reproduces it.
+
+## Reverse recovery, the half of the edge loss that does not fall with the current
+
+The Limits say reverse recovery is not modelled, and that the switching loss is the overlap alone.
+Both halves of an edge are the same term with different physics: the overlap burns `V I t` and the
+diode that was conducting hands over `V Qrr`, so a recovery charge is an edge time of `Qrr / I` added
+to the overlap's `t`. That is the whole of it, and it is why the two behave differently.
+
+```bash
+python3 -m drivelab qrr
+```
+```
+| recovery charge | switching loss | recovery loss | total | recovery's share | equivalent edge time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 nC | 1.20 W | 0.00 W | 1.20 W | 0.0% | 60 ns |
+| 25 nC | 1.20 W | 0.02 W | 1.22 W | 1.4% | 61 ns |
+| 50 nC | 1.20 W | 0.03 W | 1.23 W | 2.7% | 62 ns |
+| 100 nC | 1.20 W | 0.07 W | 1.27 W | 5.3% | 63 ns |
+| 200 nC | 1.20 W | 0.13 W | 1.33 W | 10.0% | 67 ns |
+
+| mean current | switching loss | recovery loss | total | recovery's share |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.0 A | 0.04 W | 0.03 W | 0.07 W | 45.5% |
+| 2.5 A | 0.10 W | 0.03 W | 0.13 W | 25.0% |
+| 5.0 A | 0.20 W | 0.03 W | 0.23 W | 14.3% |
+| 10.0 A | 0.40 W | 0.03 W | 0.43 W | 7.7% |
+| 30.0 A | 1.20 W | 0.03 W | 1.23 W | 2.7% |
+
+At 30 A a 200 nC diode is worth 0.13 W against the overlap's 1.20 W, 10.0% of the edge loss,
+and the two are the same term with an edge time of 67 ns instead of 60. The second table is
+why that matters: the overlap loss falls with the current and the recovery loss does not, so
+the two cross at 0.8 A - below that the diodes are the larger half of every edge, which is
+the current a car spends most of its time at. None of it is in the car numbers unless the
+switch model is asked for, and the device drop is still assumed.
+```
 
 ## Data and licence
 

@@ -1932,6 +1932,41 @@ def test_the_readme_quotes_the_spread_shape_table():
             assert line in readme, line
 
 
+# --- reverse recovery: the edge loss that does not fall with the current --------------------
+_rep = vehicle.qrr_table()
+_cur = vehicle.qrr_current_table()
+
+
+def test_a_recovery_charge_is_an_edge_time_of_qrr_over_i():
+    assert abs(vehicle.equivalent_edge_time_s(60e-9, 50e-9, 30.0)
+               - (60e-9 + 50e-9 / 30.0)) < 1e-18
+    assert abs(vehicle.equivalent_edge_time_s(60e-9, 0.0, 30.0) - 60e-9) < 1e-18
+
+
+def test_the_recovery_loss_is_the_bus_and_the_frequency_and_the_charge():
+    row = _rep["rows"][2]
+    assert abs(row["recovery_w"] - 3.0 * 20000.0 * 50e-9 * 11.1) < 1e-12
+
+
+def test_the_overlap_loss_does_not_move_with_the_charge():
+    assert len({r["switching_w"] for r in _rep["rows"]}) == 1
+
+
+def test_the_recovery_share_falls_as_the_current_rises():
+    shares = [r["share_pct"] for r in _cur["rows"]]
+    assert shares == sorted(shares, reverse=True)
+    assert abs(_cur["crossover_a"] - 50e-9 / 60e-9) < 1e-12
+
+
+def test_the_readme_quotes_the_recovery_tables():
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(here, "README.md")) as fh:
+        text = fh.read()
+    for line in vehicle.qrr_markdown(_rep, _cur).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
