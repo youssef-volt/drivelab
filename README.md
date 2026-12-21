@@ -32,6 +32,14 @@ drivelab does two things and refuses to blur them.
 | Evidence | 51 motors scored on a propeller never used in the fit | none. No car, no dyno, no track time |
 | Trust it for | comparing motors, checking a datasheet | ranking drivetrain choices, not predicting a real car |
 
+## Run it
+
+```bash
+pip install numpy matplotlib
+python3 -m drivelab gear --target 30 40 50      # a gear train sized to three targets, with the margin on each
+python3 tests/test_drivelab.py
+```
+
 ## The demo
 
 `demo/index.html` is a single self-contained page with no build step and no network calls. Pick one of the fitted motors, move the battery, pack-resistance, device-drop, gear, wheel, mass, rotor-inertia, current-limit and road-grade sliders, and read the simulated result with that motor's bench fit error sitting beside it. Open the file in any browser.
