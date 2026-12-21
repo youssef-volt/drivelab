@@ -1283,7 +1283,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 138 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 140 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1393,6 +1393,32 @@ effects together are worth more than either alone: the top speed goes 37.22 to 3
 the 0-10 m/s time 4.42 to 3.85 s, -12.8%. The cold-magnet-with-a-hot-winding model this repository
 used until now overstates the launch time by 13%, and the magnet-only table overstates the speed gain
 because it puts the magnet at 120 C while the winding in this run never passes 62.
+
+## The rotor's own loss, which puts the magnet above the divider
+
+The divider above is what the winding's heat does to the rotor. The Limits say the rotor node has no
+source of its own, and a real one does: the air in the gap drags on the rotor as `c_w omega^3`, and
+the stator's ripple swings flux through the magnets as `c_e omega^2`. Both coefficients are assumed - a
+real one is a rotor on a dyno - and the point is how far above the divider the source puts the magnet.
+
+```bash
+python3 -c "from drivelab import vehicle; print(vehicle.rotor_source_markdown(vehicle.rotor_source_rows()))"
+```
+```
+<!-- rotor-source:start -->
+| rotor speed | windage | eddy | rotor loss | the divider puts it at | its own loss adds | with the source |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1910 rpm | 0.016 W | 0.012 W | 0.028 W | 54.3 C | +0.11 K | 54.4 C |
+| 3820 rpm | 0.128 W | 0.048 W | 0.176 W | 54.3 C | +0.70 K | 55.0 C |
+| 7639 rpm | 1.024 W | 0.192 W | 1.216 W | 54.3 C | +4.86 K | 59.1 C |
+<!-- rotor-source:end -->
+```
+
+The source is worth nothing at 1900 rpm and 4.9 K at 7600, where windage is five times the eddy term -
+which is the shape to expect, since one goes as the cube of the speed and the other as the square. At
+that speed the magnet sits at 59.1 C against the divider's 54.3, so the cold end of the range priced
+above is 4.9 K too cold at the top of the motor's speed range, and the two ends now bracket the answer
+from both sides.
 
 ## The other end of that worst case: a rotor with a path of its own
 
@@ -1548,8 +1574,10 @@ traction-limited, and the columns say which one this is rather than leaving the 
   on the 6 kg car and is worth +3.4% of the top speed and -12.8% of the 0-10 time together. That is
   the hot end of the range, and the section above prices the cold end: `rotor-node` gives the rotor a
   path of its own, a divider across the air gap, and the whole span between the two ends is 1.28 km/h
-  and 0.56 s on that car. It is still not a rotor node with a source in it - the rotor's own eddy and
-  windage loss is absent, so a real rotor sits above the divider - and the parallel path that cools
+  and 0.56 s on that car. It is a rotor node with a source now
+  (`rotor_loss_w`, the section above): windage as the cube of the speed and eddy as the square, which
+  is worth 0.11 K at 1900 rpm and 4.9 K at 7600, so the divider is 4.9 K low at the top of the speed
+  range and the two ends bracket the answer - and the parallel path that cools
   the rotor would also cool the winding, which the coupled table does not take. There is still no
   demagnetisation limit: with the protection off, the same iteration runs to 536 C and zero speed,
   which is the model reporting its own missing limit.

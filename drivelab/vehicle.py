@@ -1454,6 +1454,58 @@ def rotor_node(t_winding_c: float, t_amb_c: float = 25.0, r_wr_k_per_w: float = 
             "winding_scale": r_eff / r_wa_k_per_w}
 
 
+def rotor_loss_w(omega_rad_s: float, windage_coeff: float = 2.0e-9,
+                 eddy_coeff: float = 3.0e-7) -> dict:
+    """The rotor's own loss: windage goes as the cube of the speed, eddy current as the square.
+
+    The Limits say the rotor node has no source in it, so a real rotor sits above the divider. These
+    are the two terms that put it there. Windage is the drag of the air in the gap, ``c_w omega^3``,
+    and the eddy loss in the magnet is set by the flux the stator's own ripple swings through it, which
+    at a fixed electrical frequency goes as ``c_e omega^2``. Both coefficients are assumed - a real
+    one is a rotor on a dyno - and the point of the term is how far above the divider it puts the
+    magnet, not its absolute size.
+
+    Returns the two losses and their sum, W.
+    """
+    w = max(0.0, omega_rad_s)
+    windage = windage_coeff * w ** 3
+    eddy = eddy_coeff * w ** 2
+    return {"windage_w": windage, "eddy_w": eddy, "total_w": windage + eddy}
+
+
+def rotor_source_rows(speeds_rad_s=(200.0, 400.0, 800.0), t_winding_c: float = 61.6,
+                      t_amb_c: float = 25.0, r_wr_k_per_w: float = 1.0,
+                      r_ra_k_per_w: float = 4.0, r_wa_k_per_w: float = 2.0) -> list:
+    """How far the rotor's own loss puts the magnet above the divider, at three speeds.
+
+    The divider is what the winding's heat does to the rotor; the rotor's own loss is a second source
+    that only has its own path to leave by, so its steady rise above the divider is ``P_r R_ra`` with
+    ``R_ra`` the rotor's path to ambient - the same resistance the divider already uses.
+    """
+    rows = []
+    for w in speeds_rad_s:
+        node = rotor_node(t_winding_c, t_amb_c, r_wr_k_per_w=r_wr_k_per_w,
+                          r_ra_k_per_w=r_ra_k_per_w, r_wa_k_per_w=r_wa_k_per_w)
+        loss = rotor_loss_w(w)
+        rows.append({"speed_rad_s": w, "speed_rpm": w * 60.0 / (2.0 * math.pi),
+                     "loss_w": loss["total_w"], "windage_w": loss["windage_w"],
+                     "eddy_w": loss["eddy_w"],
+                     "divider_c": node["t_rotor_c"],
+                     "source_rise_k": loss["total_w"] * r_ra_k_per_w,
+                     "t_rotor_c": node["t_rotor_c"] + loss["total_w"] * r_ra_k_per_w})
+    return rows
+
+
+def rotor_source_markdown(rows) -> str:
+    out = ["| rotor speed | windage | eddy | rotor loss | the divider puts it at | its own loss adds | with the source |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f rpm | %.3f W | %.3f W | %.3f W | %.1f C | %+.2f K | %.1f C |" % (
+            r["speed_rpm"], r["windage_w"], r["eddy_w"], r["loss_w"], r["divider_c"],
+            r["source_rise_k"], r["t_rotor_c"]))
+    return "\n".join(out)
+
+
 def rotor_node_rows(motor: dict, thermal: dict | None = None, **sim_kwargs) -> dict:
     """The worst case, the divider, and what each does to the car.
 

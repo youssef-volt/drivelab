@@ -328,6 +328,31 @@ def test_rotor_node_moves_the_car_the_right_way():
             assert line in text, line
 
 
+def test_the_rotor_source_is_a_cube_and_a_square_and_nothing_at_rest():
+    rest = vehicle.rotor_loss_w(0.0)
+    assert rest["total_w"] == 0.0
+    # eight times the speed is 512 times the windage and 64 times the eddy
+    a, b = vehicle.rotor_loss_w(200.0), vehicle.rotor_loss_w(1600.0)
+    assert abs(b["windage_w"] / a["windage_w"] - 512.0) < 1e-9
+    assert abs(b["eddy_w"] / a["eddy_w"] - 64.0) < 1e-9
+
+
+def test_the_source_sits_above_the_divider_by_its_own_loss_times_its_own_path():
+    rows = vehicle.rotor_source_rows()
+    # the divider does not move with speed: it is the winding's heat, and that is the same at every row
+    assert len({round(r["divider_c"], 9) for r in rows}) == 1
+    # and the rise is exactly P R_ra, growing with the speed
+    assert all(abs(r["t_rotor_c"] - (r["divider_c"] + r["loss_w"] * 4.0)) < 1e-9 for r in rows)
+    assert all(b["loss_w"] > a["loss_w"] for a, b in zip(rows, rows[1:]))
+    # worth nothing at the bottom of the range and kelvin at the top, which is the point
+    assert rows[0]["source_rise_k"] < 0.2 and rows[-1]["source_rise_k"] > 4.0
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in vehicle.rotor_source_markdown(rows).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 def test_range_split_tells_interpolation_from_extrapolation():
     train = [{"prop": "a", "kv": 1600, "throttle": 50, "voltage_v": 12.0, "current_a": 2.0,
               "rpm": 6000.0, "thrust_g": None},
