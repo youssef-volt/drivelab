@@ -1283,7 +1283,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 140 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 143 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1562,6 +1562,45 @@ That is the honest reading of the warning: it is about the fit table and about c
 about the car. Where it would bite is a cell whose launch is current-limited rather than
 traction-limited, and the columns say which one this is rather than leaving the reader to guess.
 
+## The demagnetisation limit is a temperature, not a current
+
+The Limits say there is no demagnetisation limit, and that with the protection off the same iteration
+runs to 536 C and zero speed - the model reporting its own missing limit. Here is the limit that is
+missing. A sintered NdFeB grade loses about half a percent of its intrinsic coercivity per kelvin, and
+the winding's current puts a field at the magnet proportional to it, so the current that would
+demagnetise the rotor falls with temperature. The coupling is geometry nobody here measured, so it is
+swept.
+
+```bash
+python3 -c "from drivelab import thermal as th; print(th.demag_markdown(th.demag_rows()))"
+```
+```
+<!-- demag:start -->
+| magnet temperature | coercivity | limit at 1 kA/m per A | limit at 2 | limit at 5 |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 C | 955 kA/m | 955 A | 478 A | 191 A |
+| 60 C | 745 kA/m | 745 A | 372 A | 149 A |
+| 100 C | 535 kA/m | 535 A | 267 A | 107 A |
+| 120 C | 430 kA/m | 430 A | 215 A | 86 A |
+| 150 C | 272 kA/m | 272 A | 136 A | 54 A |
+| 180 C | 115 kA/m | 115 A | 57 A | 23 A |
+| 200 C | 10 kA/m | 10 A | 5 A | 2 A |
+<!-- demag:end -->
+```
+
+Read against the currents this repository runs at, the answer is not the one the runaway suggests. At
+30 A - the ESC sections' own operating point - nothing demagnetises the rotor until the magnet is
+above about 170 C even with the tightest coupling in the table, and at the default 2 kA/m per amp the
+limit at 150 C is still 136 A. So demagnetisation is not what would stop this car: the car's currents
+are an order of magnitude below the limit at every temperature it reaches.
+
+What is missing is a ceiling, and it is a temperature rather than a current. The coercivity line
+reaches zero at 201.8 C, and past that there is no magnet to demagnetise - the material is gone rather
+than weak. The 536 C the unprotected iteration reaches is 334 K past that point, which is why the
+number should be read as the model running off the end of its own material model and not as a
+prediction about a rotor. The useful addition is therefore the ceiling: a thermal model of a magnet
+that has no upper temperature is not a conservative one.
+
 ## Limits
 
 - **The worst group is genuinely bad.** 184.9% held-out speed error means the model is useless for that motor. It happens when a motor's bench rows are internally inconsistent or cover too narrow a load range. It is reported, not hidden.
@@ -1579,8 +1618,12 @@ traction-limited, and the columns say which one this is rather than leaving the 
   is worth 0.11 K at 1900 rpm and 4.9 K at 7600, so the divider is 4.9 K low at the top of the speed
   range and the two ends bracket the answer - and the parallel path that cools
   the rotor would also cool the winding, which the coupled table does not take. There is still no
-  demagnetisation limit: with the protection off, the same iteration runs to 536 C and zero speed,
-  which is the model reporting its own missing limit.
+  demagnetisation limit, and the section above adds it: coercivity against temperature, swept over the
+  coupling. The answer is that it is a temperature and not a current for this car - at 30 A nothing
+  demagnetises the rotor below about 170 C even at the tightest coupling, and at the default the limit
+  at 150 C is 136 A - but the coercivity line reaches zero at 201.8 C, so the 536 C the unprotected
+  iteration reaches is 334 K past the point where there is a magnet at all. A thermal model of a magnet
+  with no upper temperature is not a conservative one.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own

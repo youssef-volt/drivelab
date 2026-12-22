@@ -137,6 +137,74 @@ def three_node_advance(t_wind_c, t_case_c, t_mount_c, p_loss_w, dt_s, *,
     return t_wind_c, t_case_c, t_mount_c
 
 
+#: an NdFeB magnet's intrinsic coercivity at 20 C, and how fast it falls with temperature. Both are
+#: grade averages rather than one datasheet, and the sweep below says which of them matters.
+DEMAG_HCJ_20_KA_PER_M = 955.0
+DEMAG_ALPHA_PER_K = -0.0055
+
+#: the armature-reaction field at the magnet per amp of winding current, kA/m per amp. This is the
+#: one number here that is geometry, and it is swept rather than asserted.
+DEMAG_COUPLING_KA_PER_M_PER_A = 2.0
+
+
+def coercivity_ka_per_m(t_c: float, hcj_20: float = DEMAG_HCJ_20_KA_PER_M,
+                        alpha: float = DEMAG_ALPHA_PER_K) -> float:
+    """An NdFeB magnet's intrinsic coercivity at a temperature, kA/m, floored at zero.
+
+    A sintered NdFeB grade loses about half a percent of its coercivity per kelvin, so a magnet that
+    is comfortable at 20 C is a different component at 150. Zero is the floor because there is no
+    negative coercivity: at that temperature the material is gone, not weak.
+    """
+    if alpha >= 0.0:
+        raise ValueError("coercivity falls with temperature")
+    return max(0.0, hcj_20 * (1.0 + alpha * (t_c - 20.0)))
+
+
+def zero_coercivity_c(hcj_20: float = DEMAG_HCJ_20_KA_PER_M,
+                      alpha: float = DEMAG_ALPHA_PER_K) -> float:
+    """The temperature at which that line reaches zero - where the magnet stops being a magnet."""
+    return 20.0 - 1.0 / alpha
+
+
+def demag_current_a(t_c: float, coupling_ka_per_m_per_a: float = DEMAG_COUPLING_KA_PER_M_PER_A,
+                    **kw) -> float:
+    """The winding current that would demagnetise the magnet at that temperature, A."""
+    if coupling_ka_per_m_per_a <= 0.0:
+        raise ValueError("a coupling is positive")
+    return coercivity_ka_per_m(t_c, **kw) / coupling_ka_per_m_per_a
+
+
+def demag_rows(temps_c=(20, 60, 100, 120, 150, 180, 200),
+               couplings=(1.0, 2.0, 5.0)) -> list[dict]:
+    """The demagnetising current against temperature, at three assumed couplings.
+
+    The Limits say there is no demagnetisation limit, and that with the protection off the same
+    iteration runs to 536 C. This is the limit that is missing: coercivity against temperature, and
+    the current that would cross it, with the coupling swept because it is the geometry nobody here
+    measured.
+    """
+    rows = []
+    for t in temps_c:
+        hc = coercivity_ka_per_m(t)
+        row = {"t_c": t, "hcj_ka_per_m": hc}
+        for c in couplings:
+            row["limit_%g_a" % c] = hc / c if c > 0 else None
+        rows.append(row)
+    return rows
+
+
+def demag_markdown(rows, couplings=(1.0, 2.0, 5.0)) -> str:
+    head = "| magnet temperature | coercivity | limit at %.0f kA/m per A | limit at %.0f | limit at %.0f |"
+    out = [head % (couplings[0], couplings[1], couplings[2]),
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f C | %.0f kA/m | %.0f A | %.0f A | %.0f A |" % (
+            r["t_c"], r["hcj_ka_per_m"],
+            r["limit_%g_a" % couplings[0]], r["limit_%g_a" % couplings[1]],
+            r["limit_%g_a" % couplings[2]]))
+    return "\n".join(out)
+
+
 def chain_run(p_loss_w, config, t_end_s=1200.0, dt_s=0.05, t_amb_c=DEFAULT_T_AMB_C,
               t_max_c=DEFAULT_T_MAX_C):
     """Run a chain to steady state and report when the winding passes the limit, and where it settles.

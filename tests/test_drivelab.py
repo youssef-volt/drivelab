@@ -2059,6 +2059,36 @@ def test_the_diode_curve_is_priced_where_it_is_not_a_constant():
             assert line in text, line
 
 
+def test_the_coercivity_line_ends_where_it_should_and_never_goes_negative():
+    """A magnet has no coercivity below zero: past the zero crossing the material is gone."""
+    from drivelab import thermal as th
+    assert abs(th.coercivity_ka_per_m(20.0) - 955.0) < 1e-9
+    assert th.coercivity_ka_per_m(201.8) < 0.1
+    assert th.coercivity_ka_per_m(201.9) == 0.0
+    assert th.coercivity_ka_per_m(300.0) == 0.0
+    assert abs(th.zero_coercivity_c() - 201.8181818181818) < 1e-9
+    vals = [th.coercivity_ka_per_m(t) for t in (20.0, 100.0, 150.0, 190.0)]
+    assert all(b < a for a, b in zip(vals, vals[1:])), vals
+
+
+def test_the_demagnetising_current_falls_with_temperature_and_with_a_tighter_coupling():
+    from drivelab import thermal as th
+    assert th.demag_current_a(20.0, 2.0) > th.demag_current_a(150.0, 2.0)
+    assert abs(th.demag_current_a(20.0, 1.0) - 2.0 * th.demag_current_a(20.0, 2.0)) < 1e-9
+    # and the row the section rests on: 30 A is safe until the magnet is well past any car's range
+    assert th.demag_current_a(150.0, 5.0) > 30.0
+    assert th.demag_current_a(180.0, 5.0) < 30.0
+
+
+def test_the_readme_quotes_the_demagnetisation_table():
+    import os
+    from drivelab import thermal as th
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in th.demag_markdown(th.demag_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
@@ -2066,3 +2096,4 @@ if __name__ == "__main__":
         fn()
         print("ok  ", name)
     print("all %d tests passed" % len(tests))
+
