@@ -87,6 +87,49 @@ def assumption_markdown(rep):
 ROTOR_INERTIA_VALUES = (0.0, 1e-6, 2e-6, 4e-6, 8e-6)
 
 
+PACK_SAG_PACKS = (0.0, 0.01, 0.02, 0.05, 0.10)
+
+
+def pack_sag_rows(motor, base, packs=PACK_SAG_PACKS):
+    """What a real pack's own resistance does to the whole run, not only to the hold.
+
+    The Limits say the bus can sag and that the value is assumed, so it is off unless you ask for it,
+    and the only section that asks is the one about holding still. That leaves the question a car
+    actually asks - what does a pack cost the car - answered only at zero speed. Each row here is the
+    same run with the pack's resistance in series: the top speed, the time to the target, and the
+    current the drive pulls while it is doing it.
+    """
+    rows = []
+    for r_pack in packs:
+        kw = dict(base)
+        kw["pack_resistance_ohm"] = r_pack
+        rep = simulate(motor, **kw)
+        rows.append({"pack_ohm": r_pack, "top_kmh": rep["simulated_top_speed_kmh"],
+                     "t_target_s": rep["simulated_0_to_target_s"],
+                     "peak_current_a": rep.get("peak_current_a"),
+                     "battery_v": kw.get("battery_v")})
+    ref = rows[0]
+    for r in rows:
+        r["top_delta_pct"] = (100.0 * (r["top_kmh"] - ref["top_kmh"]) / ref["top_kmh"]
+                              if ref["top_kmh"] else 0.0)
+        # a pack big enough stops the car reaching the target at all, which is a result and not a
+        # missing number: the delta is undefined there and the table says so
+        r["t_delta_pct"] = (100.0 * (r["t_target_s"] - ref["t_target_s"]) / ref["t_target_s"]
+                            if (r["t_target_s"] is not None and ref["t_target_s"]) else None)
+    return rows
+
+
+def pack_sag_markdown(rows) -> str:
+    out = ["| pack resistance | top speed | against no pack | time to the target | against no pack |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f mOhm | %.2f km/h | %+.1f%% | %s | %s |" % (
+            1000.0 * r["pack_ohm"], r["top_kmh"], r["top_delta_pct"],
+            "%.3f s" % r["t_target_s"] if r["t_target_s"] is not None else "never reaches it",
+            "%+.1f%%" % r["t_delta_pct"] if r["t_delta_pct"] is not None else "-"))
+    return "\n".join(out)
+
+
 def inertia_sweep(motor, base, rotor_values=ROTOR_INERTIA_VALUES, wheel_inertia_kgm2=1e-5,
                   driven_wheels=2):
     """What the car would do if the spinning parts had to be spun up.

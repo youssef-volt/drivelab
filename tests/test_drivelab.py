@@ -2089,6 +2089,50 @@ def test_the_readme_quotes_the_demagnetisation_table():
         if line.startswith("|"):
             assert line in text, line
 
+# --- the pack's own resistance, over the whole run rather than only at the hold -----------
+def _pack_rows():
+    import json as _json
+    import os as _os
+    rows = _json.load(open(_os.path.join(_os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__))), "results", "fit_results.json")))["rows"]
+    motor = {"Ke": rows[0]["Ke"], "R_ohm": rows[0]["R_mohm"] / 1000.0}
+    base = dict(battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035, mass_kg=1.2,
+                current_limit_a=30.0, target_speed_mps=10.0, t_end=30.0)
+    return vehicle.pack_sag_rows(motor, base, packs=(0.0, 0.02, 0.04, 0.10, 0.20))
+
+
+def test_the_pack_sweep_reproduces_the_demo_car_with_no_pack():
+    """The row the README has always quoted, from the code this time."""
+    r = _pack_rows()[0]
+    assert abs(r["top_kmh"] - 37.83) < 0.05, r
+    assert abs(r["t_target_s"] - 1.342) < 0.01, r
+
+
+def test_a_bigger_pack_costs_top_speed_and_the_launch_monotonically():
+    rows = _pack_rows()
+    tops = [r["top_kmh"] for r in rows]
+    assert tops == sorted(tops, reverse=True), tops
+    times = [r["t_target_s"] for r in rows if r["t_target_s"] is not None]
+    assert times == sorted(times), times
+    # the launch pays a larger share than the top speed at every step, which is the section's claim
+    for a, b in zip(rows, rows[1:]):
+        if b["t_delta_pct"] is not None:
+            assert b["t_delta_pct"] > abs(b["top_delta_pct"]), (a, b)
+
+
+def test_a_pack_big_enough_stops_the_car_reaching_the_target():
+    r = _pack_rows()[-1]
+    assert r["t_target_s"] is None and r["t_delta_pct"] is None, r
+
+
+def test_the_readme_quotes_the_pack_sweep():
+    import os as _os
+    text = open(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                              "README.md")).read()
+    for line in vehicle.pack_sag_markdown(_pack_rows()).splitlines():
+        assert line in text, line
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

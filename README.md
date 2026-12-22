@@ -339,11 +339,18 @@ python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 -
         --mass 1.2 --current 30 --target 10 --pack-resistance 20
 ```
 
-| pack resistance | top speed | 0 to 10 m/s |
-| --- | --- | --- |
-| 0 mOhm (no sag) | 37.8 km/h | 1.34 s |
-| 20 mOhm | 37.6 km/h | 1.38 s |
-| 40 mOhm | 37.4 km/h | 1.44 s |
+| pack resistance | top speed | against no pack | time to the target | against no pack |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 mOhm | 37.83 km/h | +0.0% | 1.342 s | +0.0% |
+| 20 mOhm | 37.59 km/h | -0.6% | 1.384 s | +3.1% |
+| 40 mOhm | 37.36 km/h | -1.2% | 1.439 s | +7.2% |
+| 100 mOhm | 36.70 km/h | -3.0% | 1.710 s | +27.4% |
+| 200 mOhm | 35.69 km/h | -5.7% | never reaches it | - |
+
+The table is the code's now (`vehicle.pack_sag_rows`), where it used to be three rows typed by hand,
+and the sweep goes further than a small pack: at 100 mOhm the launch pays 27% and the top speed 3%,
+and at 200 mOhm the car never reaches 10 m/s inside the run at all, which is a result and not a
+missing number.
 
 The launch pays for it and the top speed barely notices, because the current is 30 A at the start
 and 3.6 A at the end: the same resistance is a 0.6 V drop at one and 0.07 V at the other. That is
@@ -1286,7 +1293,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 143 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 147 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1637,7 +1644,7 @@ that has no upper temperature is not a conservative one.
   (`diode_curve_sweep`): the intercept is what the dead-time row charges, the slope is a resistance
   in the path for `1 - D` of the period, and on a non-synchronous bridge at 30 A and a tenth duty
   the constant understates the diode's loss by 68.6% and the efficiency by 8 points. On the dead
-  interval the slope is worth 0.32 mOhm, which is why the constant is the whole of that row. Reverse recovery is priced in the section below (`python3 -m drivelab qrr`): it is the same edge loss with `Qrr / I` added to the edge time, worth 2.7% of the edge loss at 30 A on a 50 nC device and 25% of it at 2.5 A, because the overlap falls with the current and the recovery does not. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
+  interval the slope is worth 0.32 mOhm, which is why the constant is the whole of that row. Reverse recovery is priced in the section below (`python3 -m drivelab qrr`): it is the same edge loss with `Qrr / I` added to the edge time, worth 2.7% of the edge loss at 30 A on a 50 nC device and 25% of it at 2.5 A, because the overlap falls with the current and the recovery does not. The bus can sag (`--pack-resistance`, section above) but the value is assumed, so it is off unless you ask for it - and the sweep above is the code's own now, out to a pack big enough that the car never reaches 10 m/s: 20 mOhm costs 0.6% of the top speed and 3% of the launch, 100 mOhm 3% and 27%. Temperature enters only through the winding resistance, and only when `--thermal` is on. Read current as a direction, not a value - and the section above prices what that direction is worth to the car: the fit's 12.5 A median error moves the top speed and the launch time by nothing at all, because the launch is traction-limited to 31.96 km/h and the current at top speed is 2.5 A, so the limit never binds. The warning is about the fit table and about choosing a drive, not about the car.
 - **One load family, priced.** The bench rows are propellers, and the section above builds the three
   families this repository does not have and fits each of them: the parameters come back within a
   couple of percent of the truth on every family when the plant is exactly linear, and within a
