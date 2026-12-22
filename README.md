@@ -1226,8 +1226,11 @@ rather than in the steady state every case reaches.
 ## Reproduce it
 
 ```bash
-# 1. get the bench data (not vendored, see data/ATTRIBUTION.md)
-curl -L -o motors.json https://raw.githubusercontent.com/fpvdb/fpv-db-data/main/motors.json
+# 1. get the bench data (not vendored, see data/ATTRIBUTION.md). Pinned to the export these numbers
+#    were measured on, by commit SHA: `main` moves, and every number below is a measurement of that
+#    export and of no other. sha256 of the file this fetches:
+#    94cbc12ccd62ba48752ac1bcc58d6fb2e7ef8b0189c2dee642c1ac375a8e5049 (export of 2026-12-19)
+curl -L -o motors.json https://raw.githubusercontent.com/fpvdb/fpv-db-data/42030b2872de604e2a91245ce63754f3715ac364/motors.json
 
 # 2. fit every motor, validate on a held-out propeller, write the report and the data
 #    the report records the dataset's sha256; if the fetched file's hash is not the one the
