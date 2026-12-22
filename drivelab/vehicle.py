@@ -1765,3 +1765,92 @@ def coss_markdown(rep, current_rep, voltage_rep):
             voltage_rep["rows"][0]["coss_w"], voltage_rep["rows"][-1]["coss_w"]),
         width=100))
     return "\n".join(lines)
+
+
+#: the winding's inductance, which is the number that decides whether the drive is ever continuous
+INDUCTANCE_H = 10e-6
+
+
+def ripple_current_a(v_bus: float, duty: float, inductance_h: float = INDUCTANCE_H,
+                     f_switch_hz: float = 20000.0) -> float:
+    """The winding current's swing within one switching period: ``V D (1 - D) / (L f)``.
+
+    In steady state the average voltage across the winding's inductance is nothing, so while the high
+    side is on the voltage across it is ``V (1 - D)`` and while it is off it is ``-V D``. Either way
+    the swing over the period is ``V D (1 - D) / (L f)``, which is zero at both ends of the duty range
+    and largest at a half - the same shape as the capacitance loss's bus dependence and for an
+    unrelated reason.
+    """
+    if not 0.0 <= duty <= 1.0:
+        raise ValueError("a duty is between nothing and one")
+    if inductance_h <= 0.0:
+        raise ValueError("an inductance is positive")
+    if f_switch_hz <= 0.0:
+        raise ValueError("a switching frequency is positive")
+    return v_bus * duty * (1.0 - duty) / (inductance_h * f_switch_hz)
+
+
+def critical_current_a(v_bus: float, duty: float, inductance_h: float = INDUCTANCE_H,
+                       f_switch_hz: float = 20000.0) -> float:
+    """Half the ripple, m: below this mean current the winding current reaches zero before the
+    period ends, and the drive is in discontinuous conduction.
+
+    That is the whole criterion, and it is a current rather than a speed or a load: a drive leaves
+    continuous conduction when its mean current falls under half its own ripple, which happens at light
+    load, at low duty and at low inductance.
+    """
+    return 0.5 * ripple_current_a(v_bus, duty, inductance_h, f_switch_hz)
+
+
+def dcm_table(duties=(0.1, 0.25, 0.5, 0.75, 0.9), v_bus=11.1, inductance_h=INDUCTANCE_H,
+              f_switch_hz=20000.0, half_h=None, car_current_a=2.5):
+    """Where the bridge leaves continuous conduction, against the current this repository's car runs.
+
+    The Limits say discontinuous conduction is still absent. This is where it would start: half the
+    ripple, at a bus, a switching frequency and a winding inductance. Two inductances are carried so
+    the table shows the lever as well as the boundary, and the last column compares the boundary with
+    the 2.5 A the car draws at its top speed - the current it spends most of its life at, which the
+    section on the bridge's capacitance already says is where the edge losses matter.
+    """
+    half_h = 5e-6 if half_h is None else half_h
+    rows = []
+    for d in duties:
+        crit = critical_current_a(v_bus, d, inductance_h, f_switch_hz)
+        if car_current_a < crit * (1.0 - 1e-9):
+            verdict = "discontinuous"
+        elif abs(car_current_a - crit) <= 1e-9 * crit:
+            verdict = "on the boundary"
+        else:
+            verdict = "continuous"
+        rows.append({"duty": d, "ripple_a": ripple_current_a(v_bus, d, inductance_h, f_switch_hz),
+                     "critical_a": crit,
+                     "critical_half_h": critical_current_a(v_bus, d, half_h, f_switch_hz),
+                     "verdict": verdict})
+    return {"v_bus": v_bus, "inductance_h": inductance_h, "half_h": half_h,
+            "f_switch_hz": f_switch_hz, "car_current_a": car_current_a, "rows": rows}
+
+
+def dcm_markdown(rep) -> str:
+    lines = ["| duty | bus voltage across the winding | current ripple | discontinuous below | "
+             "the same at half the inductance | the car at 2.5 A is |",
+             "| ---: | ---: | ---: | ---: | ---: | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.2f | %.2f V | %.1f A | %.1f A | %.1f A | %s |" % (
+            r["duty"], rep["v_bus"] * (1.0 - r["duty"]), r["ripple_a"], r["critical_a"],
+            r["critical_half_h"], r["verdict"]))
+    lines.append("")
+    worst = max(rep["rows"], key=lambda r: r["critical_a"])
+    least = min(rep["rows"], key=lambda r: r["critical_a"])
+    lines.append(textwrap.fill(
+        "The boundary is half the ripple, so it is largest at a half duty - %.1f A at %.0f uH and "
+        "%.0f kHz - and smallest at the ends of the range, %.1f A at a tenth and at nine tenths, "
+        "which is the car's own %.1f A: continuous there by a tenth of a per cent and discontinuous "
+        "everywhere between. So on this winding the drive is discontinuous everywhere it is not "
+        "launching: the "
+        "current reaches zero before the period ends, the bridge's conduction and switching losses are "
+        "not the ones this file computes, and the ripple formula stops being the peak current the "
+        "moment the current clamps at zero. Halving the inductance doubles the boundary, so the lever "
+        "is inductance - and no datasheet in this repository states one." % (
+            worst["critical_a"], 1e6 * rep["inductance_h"], rep["f_switch_hz"] / 1e3,
+            least["critical_a"], rep["car_current_a"]), width=100))
+    return "\n".join(lines)

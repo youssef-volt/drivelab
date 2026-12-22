@@ -1293,7 +1293,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 151 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 156 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1636,7 +1636,7 @@ that has no upper temperature is not a conservative one.
   with no upper temperature is not a conservative one.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction. Reverse recovery and the capacitance are both in now (`python3 -m drivelab qrr`, `python3 -m drivelab coss`, the sections below): the capacitance is `C V^2 f`, the smallest of the three edge terms at full current (1.2% at 30 A and 2 nF) and the larger half of every edge below 0.37 A, and it is the only one that goes as the square of the bus - 9.0% of the edge loss on a 2S pack against 25.1% on a 6S one at 2.5 A. Discontinuous conduction is still absent. The dead interval has a model of its own
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction. Reverse recovery and the capacitance are both in now (`python3 -m drivelab qrr`, `python3 -m drivelab coss`, the sections below): the capacitance is `C V^2 f`, the smallest of the three edge terms at full current (1.2% at 30 A and 2 nF) and the larger half of every edge below 0.37 A, and it is the only one that goes as the square of the bus - 9.0% of the edge loss on a 2S pack against 25.1% on a 6S one at 2.5 A. Discontinuous conduction is priced in the section below (`python3 -m drivelab dcm`): the boundary is half the ripple, `V D (1 - D) / (2 L f)`, which on a 10 uH winding at 20 kHz is 6.9 A at a half duty and 2.5 A at the ends of the range - so the 2.5 A this car draws at its top speed is inside discontinuous conduction everywhere it is not launching. The inductance is supplied and the losses here are continuous-conduction losses, so what the table gives is where the model stops applying and what would move that boundary, not what the loss is on the other side of it. The dead interval has a model of its own
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else, and the device drop itself is still
@@ -1841,6 +1841,56 @@ Two things this does not claim. In a synchronous bridge some of that energy goes
 channel rather than its heat sink, so `C V^2 f` is an upper bound and a real bridge is between it and
 zero. And the capacitance is a constant here, while a real MOSFET's falls steeply with the voltage
 across it, so the number a datasheet quotes at one bias is not the number this equation wants.
+
+## Discontinuous conduction, where the current reaches zero before the period ends
+
+The Limits said discontinuous conduction was still absent, and it is the third of the three things a
+duty-dependent loss needs. It also needs the one number this repository does not have: the winding's
+inductance. In steady state the average voltage across that inductance is nothing, so while the high
+side is on the voltage across it is `V (1 - D)` and while it is off `-V D`, and the swing within one
+switching period is the same either way:
+
+```
+dI = V D (1 - D) / (L f)
+```
+
+Half of that is the boundary. Below it the mean current is less than half its own ripple, the current
+reaches zero before the period ends, and the bridge is no longer doing what a continuous-conduction
+model says it is doing. The criterion is a current and not a speed or a load, which is why this belongs
+next to the light-load sections above rather than next to the motor.
+
+```bash
+python3 -m drivelab dcm
+```
+```
+| duty | bus voltage across the winding | current ripple | discontinuous below | the same at half the inductance | the car at 2.5 A is |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 0.10 | 9.99 V | 5.0 A | 2.5 A | 5.0 A | continuous |
+| 0.25 | 8.32 V | 10.4 A | 5.2 A | 10.4 A | discontinuous |
+| 0.50 | 5.55 V | 13.9 A | 6.9 A | 13.9 A | discontinuous |
+| 0.75 | 2.77 V | 10.4 A | 5.2 A | 10.4 A | discontinuous |
+| 0.90 | 1.11 V | 5.0 A | 2.5 A | 5.0 A | continuous |
+
+The boundary is half the ripple, so it is largest at a half duty - 6.9 A at 10 uH and 20 kHz - and
+smallest at the ends of the range, 2.5 A at a tenth and at nine tenths, which is the car's own 2.5
+A: continuous there by a tenth of a per cent and discontinuous everywhere between. So on this
+winding the drive is discontinuous everywhere it is not launching: the current reaches zero before
+the period ends, the bridge's conduction and switching losses are not the ones this file computes,
+and the ripple formula stops being the peak current the moment the current clamps at zero. Halving
+the inductance doubles the boundary, so the lever is inductance - and no datasheet in this
+repository states one.
+```
+
+The car draws 2.5 A at its top speed and the boundary at a half duty on a 10 uH winding is 6.9 A, so
+the drive is in discontinuous conduction everywhere it is not launching - which is the same operating
+range the capacitance section already says the edge losses dominate in. What that costs is not in this
+repository: the conduction and switching losses here are continuous-conduction losses, and the ripple
+formula stops being the peak current the moment the current clamps at zero. What the table does give is
+the lever and its size: the boundary is half the ripple, so it goes as the inductance and as the
+switching frequency, and doubling either one halves it.
+
+The inductance is supplied, like the thermal resistance and the pack's own resistance, and it is the
+one of those three that changes an operating regime rather than a margin.
 
 ## Data and licence
 

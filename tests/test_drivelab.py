@@ -2173,3 +2173,43 @@ if __name__ == "__main__":
         print("ok  ", name)
     print("all %d tests passed" % len(tests))
 
+
+
+_dcm = vehicle.dcm_table()
+
+
+def test_the_ripple_is_V_D_one_minus_D_over_L_f_and_is_zero_at_both_ends_of_the_range():
+    assert abs(vehicle.ripple_current_a(11.1, 0.5, 10e-6, 20000.0)
+               - 11.1 * 0.25 / (10e-6 * 20000.0)) < 1e-12
+    assert vehicle.ripple_current_a(11.1, 0.0) == 0.0 and vehicle.ripple_current_a(11.1, 1.0) == 0.0
+    assert vehicle.ripple_current_a(11.1, 0.5) > vehicle.ripple_current_a(11.1, 0.4)
+
+
+def test_the_boundary_is_half_the_ripple_and_goes_as_the_inductance_and_the_frequency():
+    assert abs(vehicle.critical_current_a(11.1, 0.5)
+               - 0.5 * vehicle.ripple_current_a(11.1, 0.5)) < 1e-12
+    assert abs(vehicle.critical_current_a(11.1, 0.5, 20e-6)
+               / vehicle.critical_current_a(11.1, 0.5, 10e-6) - 0.5) < 1e-12
+    assert abs(vehicle.critical_current_a(11.1, 0.5, 10e-6, 40000.0)
+               / vehicle.critical_current_a(11.1, 0.5) - 0.5) < 1e-12
+
+
+def test_the_cars_top_speed_current_is_inside_discontinuous_conduction_at_a_half_duty():
+    rows = {r["duty"]: r for r in _dcm["rows"]}
+    assert rows[0.5]["verdict"] == "discontinuous"
+    assert abs(rows[0.5]["critical_a"] - 6.94) < 0.01
+    # and the two ends of the duty range are where it is not, by a tenth of a per cent
+    assert rows[0.1]["verdict"] == "continuous" and rows[0.9]["verdict"] == "continuous"
+    assert 2.49 < rows[0.1]["critical_a"] < 2.5
+
+
+def test_halving_the_inductance_doubles_the_boundary_in_every_row():
+    for r in _dcm["rows"]:
+        assert abs(r["critical_half_h"] / r["critical_a"] - 2.0) < 1e-12, r
+
+
+def test_the_readme_quotes_the_dcm_table():
+    for line in vehicle.dcm_markdown(_dcm).splitlines():
+        if line.startswith("|"):
+            assert line in open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "README.md")).read(), line

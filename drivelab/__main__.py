@@ -290,6 +290,18 @@ def cmd_coss(args):
     return rep
 
 
+def cmd_dcm(args):
+    """Discontinuous conduction: where the winding current reaches zero before the period ends."""
+    rep = vehicle.dcm_table(duties=tuple(args.duty), v_bus=args.battery,
+                            inductance_h=args.inductance, f_switch_hz=args.switch_hz,
+                            half_h=args.half_inductance, car_current_a=args.current)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(vehicle.dcm_markdown(rep))
+    return rep
+
+
 def cmd_esc_duty(args):
     """The drive's losses across the duty range, where the loss and the power part company."""
     rep = vehicle.drive_duty_table(i_mean_a=args.current, duties=tuple(args.duty),
@@ -851,6 +863,19 @@ def build_parser():
     cs.add_argument("--battery", type=float, default=11.1)
     cs.add_argument("--json", action="store_true")
     cs.set_defaults(func=cmd_coss)
+    dm = sub.add_parser("dcm", help="where the drive leaves continuous conduction")
+    dm.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.25, 0.5, 0.75, 0.9],
+                    help="duties to price")
+    dm.add_argument("--inductance", type=float, default=10e-6,
+                    help="winding inductance, H (the supplied number this turns on)")
+    dm.add_argument("--half-inductance", type=float, default=5e-6,
+                    help="the second inductance column, H")
+    dm.add_argument("--switch-hz", type=float, default=20000.0)
+    dm.add_argument("--battery", type=float, default=11.1)
+    dm.add_argument("--current", type=float, default=2.5,
+                    help="the current to compare the boundary with, A")
+    dm.add_argument("--json", action="store_true")
+    dm.set_defaults(func=cmd_dcm)
     ed = sub.add_parser("esc-duty", help="the drive's losses across the duty range")
     ed.add_argument("--current", type=float, default=30.0)
     ed.add_argument("--battery", type=float, default=11.1)
