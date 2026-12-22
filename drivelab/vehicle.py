@@ -1672,3 +1672,96 @@ def spread_shape_markdown(rows) -> str:
             r["t10_width"], r["miss_target"], r["units"]))
     return "\n".join(out)
 
+
+COSS_FARADS = (0.5e-9, 1e-9, 2e-9, 5e-9, 10e-9)
+
+
+def coss_table(coss_f=COSS_FARADS, f_switch_hz=20000.0, v_bus=11.1, i_mean_a=30.0,
+               t_switch_s=60e-9):
+    """What the bridge's own output capacitance costs, which no current can make smaller.
+
+    The Limits say a duty dependence in the loss needs output capacitance, reverse recovery or
+    discontinuous conduction, and that none of them is here. Recovery is priced now; this is the
+    capacitance. Every edge charges a switch's Coss to the bus and every next edge dumps it, so the
+    loss is ``C V^2 f`` per leg - two edges of ``0.5 C V^2`` - and it does not care what the current
+    is. Against the overlap, which is ``V I t f``, that makes it the second term that dominates at
+    light load, and it is the one that gets worse with the pack: it goes as the square of the bus
+    while the overlap goes as the first power.
+
+    The energy is not all lost in a synchronous bridge - some of it goes into the other channel's
+    channel rather than its heat sink - so ``C V^2 f`` is the upper bound, which is the honest way to
+    read this table.
+    """
+    rows = []
+    for c in coss_f:
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * i_mean_a
+        p_coss = ESC_LEGS * c * v_bus ** 2 * f_switch_hz
+        rows.append({"coss_f": c, "switching_w": p_sw, "coss_w": p_coss,
+                     "total_w": p_sw + p_coss,
+                     "share_pct": 100.0 * p_coss / (p_sw + p_coss),
+                     "crossover_a": c * v_bus / t_switch_s})
+    return {"i_mean_a": i_mean_a, "f_switch_hz": f_switch_hz, "t_switch_s": t_switch_s,
+            "v_bus": v_bus, "rows": rows}
+
+
+def coss_current_table(coss_f=2e-9, currents=(0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
+                       f_switch_hz=20000.0, t_switch_s=60e-9, v_bus=11.1):
+    """The same bridge at one capacitance, from idle to full current: where the capacitance wins."""
+    rows = []
+    for i in currents:
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v_bus * i
+        p_coss = ESC_LEGS * coss_f * v_bus ** 2 * f_switch_hz
+        rows.append({"i_mean_a": i, "switching_w": p_sw, "coss_w": p_coss,
+                     "total_w": p_sw + p_coss,
+                     "share_pct": 100.0 * p_coss / (p_sw + p_coss)})
+    return {"coss_f": coss_f, "f_switch_hz": f_switch_hz, "t_switch_s": t_switch_s,
+            "v_bus": v_bus, "crossover_a": coss_f * v_bus / t_switch_s, "rows": rows}
+
+
+def coss_voltage_table(coss_f=2e-9, buses=(7.4, 11.1, 14.8, 22.2, 25.2), f_switch_hz=20000.0,
+                       i_mean_a=2.5, t_switch_s=60e-9):
+    """And why it is the pack's fault: the capacitance loss goes as the square of the bus."""
+    rows = []
+    for v in buses:
+        p_sw = ESC_LEGS * f_switch_hz * t_switch_s * v * i_mean_a
+        p_coss = ESC_LEGS * coss_f * v ** 2 * f_switch_hz
+        rows.append({"v_bus": v, "switching_w": p_sw, "coss_w": p_coss,
+                     "total_w": p_sw + p_coss,
+                     "share_pct": 100.0 * p_coss / (p_sw + p_coss)})
+    return {"coss_f": coss_f, "i_mean_a": i_mean_a, "f_switch_hz": f_switch_hz, "rows": rows}
+
+
+def coss_markdown(rep, current_rep, voltage_rep):
+    lines = ["| output capacitance | switching loss | capacitance loss | total | its share | it wins below |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.1f nF | %.2f W | %.2f W | %.2f W | %.1f%% | %.2f A |" % (
+            1e9 * r["coss_f"], r["switching_w"], r["coss_w"], r["total_w"],
+            r["share_pct"], r["crossover_a"]))
+    lines.append("")
+    lines.append("| mean current | switching loss | capacitance loss | total | its share |")
+    lines.append("| ---: | ---: | ---: | ---: | ---: |")
+    for r in current_rep["rows"]:
+        lines.append("| %.1f A | %.2f W | %.2f W | %.2f W | %.1f%% |" % (
+            r["i_mean_a"], r["switching_w"], r["coss_w"], r["total_w"], r["share_pct"]))
+    lines.append("")
+    lines.append("| bus | switching loss | capacitance loss | total | its share |")
+    lines.append("| ---: | ---: | ---: | ---: | ---: |")
+    for r in voltage_rep["rows"]:
+        lines.append("| %.1f V | %.2f W | %.2f W | %.2f W | %.1f%% |" % (
+            r["v_bus"], r["switching_w"], r["coss_w"], r["total_w"], r["share_pct"]))
+    lines.append("")
+    last = rep["rows"][2]
+    lines.append(textwrap.fill(
+        "At 30 A a %.1f nF switch is worth %.2f W against the overlap's %.2f W, %.1f%% of the edge "
+        "loss, and it wins below %.2f A - the second table is where that matters, because the overlap "
+        "falls with the current and this does not. The third table is the one with a design "
+        "consequence: at a fixed %.1f nF and 2.5 A the loss goes from %.2f W at 7.4 V to %.2f W at "
+        "25.2 V, the square of the pack, while the overlap only doubles. In a synchronous bridge part "
+        "of that energy goes into the opposite channel rather than its heat sink, so these are upper "
+        "bounds; what is not an upper bound is the scaling." % (
+            1e9 * last["coss_f"], last["coss_w"], last["switching_w"], last["share_pct"],
+            last["crossover_a"], 1e9 * voltage_rep["coss_f"],
+            voltage_rep["rows"][0]["coss_w"], voltage_rep["rows"][-1]["coss_w"]),
+        width=100))
+    return "\n".join(lines)

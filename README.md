@@ -1293,7 +1293,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 147 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 151 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1636,7 +1636,7 @@ that has no upper temperature is not a conservative one.
   with no upper temperature is not a conservative one.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
-  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction, and none of those is here. The dead interval has a model of its own
+  speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction. Reverse recovery and the capacitance are both in now (`python3 -m drivelab qrr`, `python3 -m drivelab coss`, the sections below): the capacitance is `C V^2 f`, the smallest of the three edge terms at full current (1.2% at 30 A and 2 nF) and the larger half of every edge below 0.37 A, and it is the only one that goes as the square of the bus - 9.0% of the edge loss on a 2S pack against 25.1% on a 6S one at 2.5 A. Discontinuous conduction is still absent. The dead interval has a model of its own
   (`--esc-dead-time`, `--esc-diode-v`): the diode carries the current for `2 * t_dead` of every
   period, which averages to a constant `diode_v * 2 * t_dead * f` in series, priced as its own row in
   `esc-loss`. That is dead time's conduction and nothing else, and the device drop itself is still
@@ -1780,6 +1780,67 @@ exact at zero current and grows optimistic as the drive works harder. On the dea
 the other place a diode appears, the same slope is worth a third of a milliohm, because the diode is
 in the path for 4% of the period rather than 90% - and the dead-time row the drive section publishes
 is the intercept, which is the whole of that row at this switching frequency.
+
+## The bridge's own capacitance, which is the square of the pack and does not fall with the load
+
+The Limits say a duty dependence in the loss itself needs output capacitance, reverse recovery or
+discontinuous conduction, and that none of them is here. Recovery is priced in the section above; this
+is the capacitance. Every edge charges a switch's output capacitance to the bus and every next edge
+dumps it, so the loss is `C V^2 f` per leg - two edges of `0.5 C V^2` - and it does not care what the
+current is. Against the overlap, which is `V I t f`, that makes it the third edge term, and the only
+one whose size is set by the pack rather than by the load.
+
+```bash
+python3 -m drivelab coss
+```
+```
+| output capacitance | switching loss | capacitance loss | total | its share | it wins below |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 nF | 1.20 W | 0.00 W | 1.20 W | 0.3% | 0.09 A |
+| 1.0 nF | 1.20 W | 0.01 W | 1.21 W | 0.6% | 0.19 A |
+| 2.0 nF | 1.20 W | 0.01 W | 1.21 W | 1.2% | 0.37 A |
+| 5.0 nF | 1.20 W | 0.04 W | 1.24 W | 3.0% | 0.93 A |
+| 10.0 nF | 1.20 W | 0.07 W | 1.27 W | 5.8% | 1.85 A |
+
+| mean current | switching loss | capacitance loss | total | its share |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.5 A | 0.02 W | 0.01 W | 0.03 W | 42.5% |
+| 1.0 A | 0.04 W | 0.01 W | 0.05 W | 27.0% |
+| 2.5 A | 0.10 W | 0.01 W | 0.11 W | 12.9% |
+| 5.0 A | 0.20 W | 0.01 W | 0.21 W | 6.9% |
+| 10.0 A | 0.40 W | 0.01 W | 0.41 W | 3.6% |
+| 30.0 A | 1.20 W | 0.01 W | 1.21 W | 1.2% |
+
+| bus | switching loss | capacitance loss | total | its share |
+| ---: | ---: | ---: | ---: | ---: |
+| 7.4 V | 0.07 W | 0.01 W | 0.07 W | 9.0% |
+| 11.1 V | 0.10 W | 0.01 W | 0.11 W | 12.9% |
+| 14.8 V | 0.13 W | 0.03 W | 0.16 W | 16.5% |
+| 22.2 V | 0.20 W | 0.06 W | 0.26 W | 22.8% |
+| 25.2 V | 0.23 W | 0.08 W | 0.30 W | 25.1% |
+
+At 30 A a 2.0 nF switch is worth 0.01 W against the overlap's 1.20 W, 1.2% of the edge loss, and it
+wins below 0.37 A - the second table is where that matters, because the overlap falls with the
+current and this does not. The third table is the one with a design consequence: at a fixed 2.0 nF
+and 2.5 A the loss goes from 0.01 W at 7.4 V to 0.08 W at 25.2 V, the square of the pack, while the
+overlap only doubles. In a synchronous bridge part of that energy goes into the opposite channel
+rather than its heat sink, so these are upper bounds; what is not an upper bound is the scaling.
+```
+
+At 30 A a 2.0 nF switch is worth 0.01 W against the overlap's 1.20 W, 1.2% of the edge loss, so at
+full current it is the smallest of the three terms and worth ignoring. The second table is where that
+stops being true: the overlap falls with the current and this does not, so the two cross at 0.37 A and
+below that the capacitance is the larger half of every edge. The third table is the one with a design
+consequence, and it is why this belongs next to the pack rather than next to the FET: at 2.0 nF and
+2.5 A the loss goes from 0.01 W on a 2S pack to 0.08 W on a 6S one, the square of the bus, while the
+overlap only goes up with the first power - 9.0% of the edge loss to 25.1%. Frequency does not change
+the share, because both terms are proportional to it, but it changes the watts: at 48 kHz the same
+2.0 nF switch is worth twice what this table says.
+
+Two things this does not claim. In a synchronous bridge some of that energy goes into the opposite
+channel rather than its heat sink, so `C V^2 f` is an upper bound and a real bridge is between it and
+zero. And the capacitance is a constant here, while a real MOSFET's falls steeply with the voltage
+across it, so the number a datasheet quotes at one bias is not the number this equation wants.
 
 ## Data and licence
 

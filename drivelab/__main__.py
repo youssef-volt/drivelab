@@ -271,6 +271,25 @@ def cmd_qrr(args):
     return rep
 
 
+def cmd_coss(args):
+    """Output capacitance: the edge loss that is the square of the pack and does not fall with load."""
+    rep = vehicle.coss_table(coss_f=tuple(args.coss), i_mean_a=args.current,
+                             f_switch_hz=args.switch_hz_edges, t_switch_s=args.switch_s,
+                             v_bus=args.battery)
+    cur = vehicle.coss_current_table(coss_f=args.coss[2] if len(args.coss) > 2 else 2e-9,
+                                     currents=tuple(args.currents),
+                                     f_switch_hz=args.switch_hz_edges, t_switch_s=args.switch_s,
+                                     v_bus=args.battery)
+    vol = vehicle.coss_voltage_table(coss_f=args.coss[2] if len(args.coss) > 2 else 2e-9,
+                                     buses=tuple(args.buses), f_switch_hz=args.switch_hz_edges,
+                                     i_mean_a=2.5, t_switch_s=args.switch_s)
+    if args.json:
+        print(json.dumps({"table": rep, "currents": cur, "buses": vol}, indent=1))
+        return rep
+    print(vehicle.coss_markdown(rep, cur, vol))
+    return rep
+
+
 def cmd_esc_duty(args):
     """The drive's losses across the duty range, where the loss and the power part company."""
     rep = vehicle.drive_duty_table(i_mean_a=args.current, duties=tuple(args.duty),
@@ -818,6 +837,20 @@ def build_parser():
     qr.add_argument("--battery", type=float, default=11.1)
     qr.add_argument("--json", action="store_true")
     qr.set_defaults(func=cmd_qrr)
+    cs = sub.add_parser("coss", help="output capacitance, the edge loss that goes as the square of the bus")
+    cs.add_argument("--coss", type=float, nargs="+",
+                    default=[0.5e-9, 1e-9, 2e-9, 5e-9, 10e-9],
+                    help="output capacitances to price, farad")
+    cs.add_argument("--current", type=float, default=30.0, help="mean current for the first table, A")
+    cs.add_argument("--currents", type=float, nargs="+", default=[0.5, 1.0, 2.5, 5.0, 10.0, 30.0],
+                    help="currents for the second table, A")
+    cs.add_argument("--buses", type=float, nargs="+", default=[7.4, 11.1, 14.8, 22.2, 25.2],
+                    help="bus voltages for the third table, V")
+    cs.add_argument("--switch-hz-edges", type=float, default=20000.0)
+    cs.add_argument("--switch-s", type=float, default=60e-9)
+    cs.add_argument("--battery", type=float, default=11.1)
+    cs.add_argument("--json", action="store_true")
+    cs.set_defaults(func=cmd_coss)
     ed = sub.add_parser("esc-duty", help="the drive's losses across the duty range")
     ed.add_argument("--current", type=float, default=30.0)
     ed.add_argument("--battery", type=float, default=11.1)

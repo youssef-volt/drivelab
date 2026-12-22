@@ -2001,6 +2001,38 @@ def test_the_readme_quotes_the_spread_shape_table():
 
 
 # --- reverse recovery: the edge loss that does not fall with the current --------------------
+_coss = vehicle.coss_table()
+_coss_cur = vehicle.coss_current_table()
+_coss_vol = vehicle.coss_voltage_table()
+
+
+def test_the_capacitance_loss_is_C_V_squared_f_per_leg():
+    row = _coss["rows"][2]
+    assert abs(row["coss_w"] - 3.0 * row["coss_f"] * 11.1 ** 2 * 20000.0) < 1e-12, row
+    # and it does not move with the current, which is the whole point of it
+    assert abs(_coss_cur["rows"][0]["coss_w"] - _coss_cur["rows"][-1]["coss_w"]) < 1e-12
+
+
+def test_the_crossover_is_c_v_over_the_edge_time():
+    assert abs(_coss["rows"][2]["crossover_a"] - 2e-9 * 11.1 / 60e-9) < 1e-12, _coss["rows"][2]
+    # below it the capacitance is the larger half of the edge, above it the overlap is
+    assert _coss_cur["rows"][0]["share_pct"] > 40.0 and _coss_cur["rows"][-1]["share_pct"] < 2.0
+
+
+def test_the_capacitance_goes_as_the_square_of_the_bus_and_the_overlap_does_not():
+    first, last = _coss_vol["rows"][0], _coss_vol["rows"][-1]
+    ratio_v = last["v_bus"] / first["v_bus"]
+    assert abs(last["coss_w"] / first["coss_w"] - ratio_v ** 2) < 1e-9
+    assert abs(last["switching_w"] / first["switching_w"] - ratio_v) < 1e-9
+    assert last["share_pct"] > 2.5 * first["share_pct"]
+
+
+def test_the_readme_quotes_the_capacitance_table():
+    for line in vehicle.coss_markdown(_coss, _coss_cur, _coss_vol).splitlines():
+        if line.startswith("|"):
+            assert line in open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "README.md")).read(), line
+
 _rep = vehicle.qrr_table()
 _cur = vehicle.qrr_current_table()
 
