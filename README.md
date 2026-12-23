@@ -187,7 +187,7 @@ whether you need *this* motor or *a* motor.
 Two things the figures make hard to miss:
 
 - **The printed Kv is marketing copy, the bench row is the measurement.** The fitted Kv lands within 40% of the printed label for most motors, but 7 of 51 miss by more than that, and the median fitted-to-labelled ratio is 0.92. Fits are kept when they disagree with the label, because the label is not evidence.
-- **Speed is the trustworthy output, current is indicative.** Median current error is 12.5 A. At low current the resistance term dominates, so a small absolute miss becomes a large percentage, and ESC switching losses, battery sag and hot windings are not modelled at all.
+- **Speed is the trustworthy output, current is indicative.** Median current error is 12.5 A. At low current the resistance term dominates, so a small absolute miss becomes a large percentage - and the three things this sentence used to say were not modelled at all are all priced now: the ESC's switching losses in `--switch-hz` and `--switch-s`, the pack's sag in `--pack-resistance`, and the hot winding in `--thermal`, with the last two off unless they are asked for. What is still outside is the fit's own accuracy on a load family that is not a propeller.
 
 ## Results, simulated side
 
