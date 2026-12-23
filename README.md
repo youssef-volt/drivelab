@@ -1293,7 +1293,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 156 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 161 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1634,6 +1634,13 @@ that has no upper temperature is not a conservative one.
   at 150 C is 136 A - but the coercivity line reaches zero at 201.8 C, so the 536 C the unprotected
   iteration reaches is 334 K past the point where there is a magnet at all. A thermal model of a magnet
   with no upper temperature is not a conservative one.
+- **The copper loss is charged on the mean current, and the drive is discontinuous where the car
+  cruises.** `python3 -m drivelab ripple` prices it: in discontinuous conduction the current is a
+  triangle from zero, so its RMS over its mean is `2 / sqrt(3 d)` - 3.65 at a tenth duty, 2.31 at a
+  quarter - and the loss goes as the square, so at the 2.5 A the car spends its life at, a quarter
+  duty's copper loss is 1.67 W where the mean current charges 0.31 W. The continuous rating moves with
+  it: 30.82 A on the mean current, 13.35 A at a quarter duty, 8.44 at a tenth. At the 30 A launch
+  current the two readings agree to 1%, because the ripple is a rounding error on that mean.
 - **Current is not modelled well.** Resistance, back-EMF and nothing else; the fit's third number,
   the fixed offset V0, is left out of the car on purpose (`v0` prices it: 20 of 51 motors move the top
   speed by more than 1%, and several fitted V0 are negative, which is not a physical drop). The ESC's own losses are one number, `--efficiencies`, which scales the bus and is priced in `esc-loss`; its switching half has a model of its own now (`--switch-hz`, `--switch-s`), which is proportional to frequency and current and lands as the same bus scale, while the conduction half is a series resistance. Neither loss has a duty dependence, and `esc-duty` prices what that leaves: the dependence a bridge has without one is in the throughput, so at 30 A the synchronous bridge is 84.7% efficient at a tenth duty and 98.0% at nine tenths for the same 6.00 W of loss, and a body diode instead of a synchronous low side makes it 57.2% against 97.4%. A duty dependence in the loss itself still needs output capacitance, reverse recovery or discontinuous conduction. Reverse recovery and the capacitance are both in now (`python3 -m drivelab qrr`, `python3 -m drivelab coss`, the sections below): the capacitance is `C V^2 f`, the smallest of the three edge terms at full current (1.2% at 30 A and 2 nF) and the larger half of every edge below 0.37 A, and it is the only one that goes as the square of the bus - 9.0% of the edge loss on a 2S pack against 25.1% on a 6S one at 2.5 A. Discontinuous conduction is priced in the section below (`python3 -m drivelab dcm`): the boundary is half the ripple, `V D (1 - D) / (2 L f)`, which on a 10 uH winding at 20 kHz is 6.9 A at a half duty and 2.5 A at the ends of the range - so the 2.5 A this car draws at its top speed is inside discontinuous conduction everywhere it is not launching. The inductance is supplied and the losses here are continuous-conduction losses, so what the table gives is where the model stops applying and what would move that boundary, not what the loss is on the other side of it. The dead interval has a model of its own
@@ -1891,6 +1898,68 @@ switching frequency, and doubling either one halves it.
 
 The inductance is supplied, like the thermal resistance and the pack's own resistance, and it is the
 one of those three that changes an operating regime rather than a margin.
+
+## The copper loss the mean current does not charge
+
+Every copper loss in this file is `I^2 R` on the mean current, and the winding does not carry the mean
+current. In continuous conduction it carries a triangle of peak-to-peak `V D (1 - D) / (L f)` riding on
+the mean, so the mean square is `I^2 + dI^2 / 12`; in discontinuous conduction it carries a triangle
+from zero, whose mean square is `I_pk^2 d / 3` against a mean of `I_pk d / 2` - a ratio of
+`2 / sqrt(3 d)`, which is 1.15 at nine tenths of a duty and 3.65 at a tenth. Copper loss goes as the
+mean square, so this is the factor the loss is out by, and the section above has already located the
+regime: this drive is discontinuous everywhere the car is not launching.
+
+```bash
+python3 -m drivelab ripple
+```
+```
+| duty | ripple | discontinuous below | mean current | mode | RMS over mean | copper loss, mean current | copper loss, the current it has | rise, either way |
+| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 0.10 | 5.0 A | 2.5 A | 2.5 A | con | 1.15x | 0.31 W | 0.42 W | 0.6 K / 0.8 K |
+| 0.10 | 5.0 A | 2.5 A | 5.0 A | con | 1.04x | 1.25 W | 1.35 W | 2.5 K / 2.7 K |
+| 0.10 | 5.0 A | 2.5 A | 10.0 A | con | 1.01x | 5.00 W | 5.10 W | 10.0 K / 10.2 K |
+| 0.10 | 5.0 A | 2.5 A | 30.0 A | con | 1.00x | 45.00 W | 45.10 W | 90.0 K / 90.2 K |
+| 0.25 | 10.4 A | 5.2 A | 2.5 A | dis | 2.31x | 0.31 W | 1.67 W | 0.6 K / 3.3 K |
+| 0.25 | 10.4 A | 5.2 A | 5.0 A | dis | 2.31x | 1.25 W | 6.67 W | 2.5 K / 13.3 K |
+| 0.25 | 10.4 A | 5.2 A | 10.0 A | con | 1.04x | 5.00 W | 5.45 W | 10.0 K / 10.9 K |
+| 0.25 | 10.4 A | 5.2 A | 30.0 A | con | 1.01x | 45.00 W | 45.45 W | 90.0 K / 90.9 K |
+| 0.50 | 13.9 A | 6.9 A | 2.5 A | dis | 1.63x | 0.31 W | 0.83 W | 0.6 K / 1.7 K |
+| 0.50 | 13.9 A | 6.9 A | 5.0 A | dis | 1.63x | 1.25 W | 3.33 W | 2.5 K / 6.7 K |
+| 0.50 | 13.9 A | 6.9 A | 10.0 A | con | 1.08x | 5.00 W | 5.80 W | 10.0 K / 11.6 K |
+| 0.50 | 13.9 A | 6.9 A | 30.0 A | con | 1.01x | 45.00 W | 45.80 W | 90.0 K / 91.6 K |
+| 0.90 | 5.0 A | 2.5 A | 2.5 A | con | 1.15x | 0.31 W | 0.42 W | 0.6 K / 0.8 K |
+| 0.90 | 5.0 A | 2.5 A | 5.0 A | con | 1.04x | 1.25 W | 1.35 W | 2.5 K / 2.7 K |
+| 0.90 | 5.0 A | 2.5 A | 10.0 A | con | 1.01x | 5.00 W | 5.10 W | 10.0 K / 10.2 K |
+| 0.90 | 5.0 A | 2.5 A | 30.0 A | con | 1.00x | 45.00 W | 45.10 W | 90.0 K / 90.2 K |
+
+The factor is set by the conduction mode and the duty, not by the current, so the table has to be read
+down its columns rather than across. At the launch current the two columns agree to 1%: 30 A on a
+10 uH winding at 20 kHz is continuous, the ripple is 13.9 A against a 30 A mean, and `dI^2/12` is a
+rounding error on `I^2`. At the 2.5 A the car spends its life at it is the other way round. There the
+drive is discontinuous at every duty between a tenth and nine tenths, the current is a triangle from
+zero, and the loss at a quarter duty is 1.67 W where the mean current charges 0.31 W - 5.4 times - and
+the winding's rise is 3.3 K where the model says 0.6 K. At a half duty the factor is 1.63 and the
+ratio 2.7.
+
+That is the honest scope of every thermal number here. The winding temperature, the continuous rating
+and the foldback threshold are all computed from `I^2 R` on the mean current, and where the drive is
+discontinuous that understates the copper loss by a factor between 1.6 and 5.4 - not because the model
+is wrong about the current it is given, but because the current the winding sees has a shape the mean
+does not carry.
+
+The continuous rating moves with it, and by more than the loss does, because the rating is a current
+and the loss is a current squared. On this winding the mean-current rating is 30.82 A
+(`sqrt(dT / (R Rth))` with the default 2 K/W and 0.05 ohm); charged on the current the winding actually
+carries it is 8.44 A at a tenth duty, 13.35 A at a quarter, 18.87 A at a half and 25.32 A at nine
+tenths - so
+the rating a driver would read off this repository is 43% of the real one at a quarter duty and 82% of
+it near full duty. Nothing in the model changes; what changes is which current the loss is charged on.
+
+What is still outside it: the losses are still conduction losses, so on the discontinuous side the
+numbers are what the mean square would be and not what a discontinuous bridge does with its dead
+intervals, and the ripple is taken from the inductance and the switching frequency with no
+saturation in it - a real winding's inductance falls with current, which raises the ripple exactly
+where the current is largest and the loss is already largest.
 
 ## Data and licence
 

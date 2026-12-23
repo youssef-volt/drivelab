@@ -1854,3 +1854,71 @@ def dcm_markdown(rep) -> str:
             worst["critical_a"], 1e6 * rep["inductance_h"], rep["f_switch_hz"] / 1e3,
             least["critical_a"], rep["car_current_a"]), width=100))
     return "\n".join(lines)
+
+
+def dcm_rms_factor(duty: float) -> float:
+    """RMS over mean for a triangular current that starts at zero every period.
+
+    In discontinuous conduction the winding current is a triangle from zero to the peak and back, so
+    its mean is ``I_pk d / 2`` and its mean square is ``I_pk^2 d / 3``: the ratio of the two is
+    ``2 / sqrt(3 d)``, which is 1.15 at a nine tenths duty and 3.65 at a tenth. Copper loss goes as
+    the mean square, so this is the factor the mean-current loss is out by, and it is a property of
+    the conduction mode rather than of the motor.
+    """
+    d = float(duty)
+    if not 0.0 < d <= 1.0:
+        raise ValueError("a duty cycle is between zero and one")
+    return 2.0 / math.sqrt(3.0 * d)
+
+
+def ccm_rms_factor(i_mean_a: float, ripple_pp_a: float) -> float:
+    """RMS over mean for a triangular ripple riding on a mean current, which is the continuous case.
+
+    The mean square of ``I + i(t)`` with ``i`` a zero-mean triangle of peak-to-peak ``dI`` is
+    ``I^2 + dI^2 / 12``, so the factor is that square root over the mean. It is near one whenever the
+    ripple is small against the mean, which is the assumption every copper loss in this file makes.
+    """
+    if i_mean_a <= 0.0:
+        raise ValueError("a mean current has to be positive to have a ratio to")
+    return math.sqrt(i_mean_a ** 2 + ripple_pp_a ** 2 / 12.0) / i_mean_a
+
+
+def copper_ripple_rows(r_ohm: float = 0.05, rth_k_per_w: float = _thermal.DEFAULT_RTH_K_PER_W,
+                       v_bus: float = 11.1, inductance_h: float = INDUCTANCE_H,
+                       f_switch_hz: float = 20000.0, currents=(2.5, 5.0, 10.0, 30.0),
+                       duties=(0.1, 0.25, 0.5, 0.9)) -> list[dict]:
+    """What the ripple does to the copper loss the model charges, at the car's own currents.
+
+    Every copper loss in this file is ``I^2 R`` on the mean current, and the winding does not carry
+    the mean current - it carries a triangle whose peak-to-peak is ``V D (1 - D) / (L f)`` in
+    continuous conduction, and a triangle from zero in discontinuous. The DCM section above locates
+    where this drive is discontinuous: everywhere the car is not launching, on a 10 uH winding at
+    20 kHz. This puts the two together and reads the loss both ways, so the number the thermal model
+    uses has its error attached to it rather than beside it.
+    """
+    rows = []
+    for duty in duties:
+        ripple = v_bus * duty * (1.0 - duty) / (inductance_h * f_switch_hz)
+        critical = 0.5 * ripple
+        for i_mean in currents:
+            dcm = i_mean < critical
+            factor = dcm_rms_factor(duty) if dcm else ccm_rms_factor(i_mean, ripple)
+            p_mean = i_mean ** 2 * r_ohm
+            p_true = (factor * i_mean) ** 2 * r_ohm
+            rows.append({"duty": duty, "i_mean_a": i_mean, "ripple_a": ripple,
+                         "critical_a": critical, "mode": "discontinuous" if dcm else "continuous",
+                         "rms_factor": factor, "loss_mean_w": p_mean, "loss_true_w": p_true,
+                         "loss_ratio": p_true / p_mean if p_mean else None,
+                         "rise_mean_k": p_mean * rth_k_per_w, "rise_true_k": p_true * rth_k_per_w})
+    return rows
+
+
+def copper_ripple_markdown(rows) -> str:
+    lines = ["| duty | ripple | discontinuous below | mean current | mode | RMS over mean"
+             " | copper loss, mean current | copper loss, the current it has | rise, either way |",
+             "| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.2f | %.1f A | %.1f A | %.1f A | %s | %.2fx | %.2f W | %.2f W | %.1f K / %.1f K |" % (
+            r["duty"], r["ripple_a"], r["critical_a"], r["i_mean_a"], r["mode"][:3],
+            r["rms_factor"], r["loss_mean_w"], r["loss_true_w"], r["rise_mean_k"], r["rise_true_k"]))
+    return "\n".join(lines)

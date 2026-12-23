@@ -302,6 +302,19 @@ def cmd_dcm(args):
     return rep
 
 
+def cmd_ripple(args):
+    """What the ripple does to the copper loss, at the currents the car actually runs."""
+    rows = vehicle.copper_ripple_rows(r_ohm=args.resistance, rth_k_per_w=args.rth,
+                                      v_bus=args.battery, inductance_h=args.inductance,
+                                      f_switch_hz=args.switch_hz,
+                                      currents=tuple(args.current), duties=tuple(args.duty))
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.copper_ripple_markdown(rows))
+    return rows
+
+
 def cmd_esc_duty(args):
     """The drive's losses across the duty range, where the loss and the power part company."""
     rep = vehicle.drive_duty_table(i_mean_a=args.current, duties=tuple(args.duty),
@@ -863,6 +876,17 @@ def build_parser():
     cs.add_argument("--battery", type=float, default=11.1)
     cs.add_argument("--json", action="store_true")
     cs.set_defaults(func=cmd_coss)
+    rp = sub.add_parser("ripple", help="the copper loss the mean current does not charge")
+    rp.add_argument("--resistance", type=float, default=0.05, help="winding resistance, ohm")
+    rp.add_argument("--rth", type=float, default=2.0, help="winding-to-ambient resistance, K/W")
+    rp.add_argument("--battery", type=float, default=11.1, help="bus voltage, V")
+    rp.add_argument("--inductance", type=float, default=10e-6, help="winding inductance, H")
+    rp.add_argument("--switch-hz", type=float, default=20000.0, dest="switch_hz")
+    rp.add_argument("--current", type=float, nargs="+", default=[2.5, 5.0, 10.0, 30.0])
+    rp.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.25, 0.5, 0.9])
+    rp.add_argument("--json", action="store_true")
+    rp.set_defaults(func=cmd_ripple)
+
     dm = sub.add_parser("dcm", help="where the drive leaves continuous conduction")
     dm.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.25, 0.5, 0.75, 0.9],
                     help="duties to price")

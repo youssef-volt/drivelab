@@ -2213,3 +2213,48 @@ def test_the_readme_quotes_the_dcm_table():
         if line.startswith("|"):
             assert line in open(os.path.join(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))), "README.md")).read(), line
+
+
+def test_the_rms_factor_of_a_triangle_from_zero_is_two_over_root_three_d():
+    # the shape in discontinuous conduction: mean I_pk d / 2, mean square I_pk^2 d / 3
+    for d in (0.1, 0.25, 0.5, 0.9):
+        assert abs(vehicle.dcm_rms_factor(d) - 2.0 / math.sqrt(3.0 * d)) < 1e-12, d
+    # and a full duty is the smallest it can be, which is the same number the CCM case tends to
+    assert abs(vehicle.dcm_rms_factor(1.0) - 2.0 / math.sqrt(3.0)) < 1e-12
+    assert abs(vehicle.dcm_rms_factor(0.1) - 3.651483717) < 1e-6
+
+
+def test_no_ripple_is_the_mean_current_and_nothing_else():
+    # the control: every copper loss in this file is the ripple-free case, so the factor has to be 1
+    for i in (2.5, 10.0, 30.0):
+        assert abs(vehicle.ccm_rms_factor(i, 0.0) - 1.0) < 1e-12, i
+    rows = vehicle.copper_ripple_rows()
+    for r in rows:
+        assert abs(r["loss_true_w"] - (r["rms_factor"] * r["i_mean_a"]) ** 2 * 0.05) < 1e-12, r
+        assert abs(r["rise_true_k"] - r["loss_true_w"] * 2.0) < 1e-12, r
+
+
+def test_the_ripple_only_matters_where_the_drive_is_discontinuous():
+    rows = vehicle.copper_ripple_rows()
+    # at the launch current the two columns agree to a couple of per cent
+    launch = [r for r in rows if r["i_mean_a"] == 30.0]
+    assert launch and all(r["loss_ratio"] < 1.02 for r in launch), launch
+    # at the current the car cruises at, at a quarter duty, the mean-current loss is five times low
+    cruise = [r for r in rows if r["i_mean_a"] == 2.5 and r["duty"] == 0.25][0]
+    assert cruise["mode"] == "discontinuous" and cruise["loss_ratio"] > 5.0, cruise
+
+
+def test_the_continuous_rating_falls_by_the_factor_and_the_readme_quotes_it():
+    i_cont = thermal.continuous_current(0.05)
+    for duty, quoted in ((0.1, 8.44), (0.25, 13.35), (0.5, 18.87), (0.9, 25.32)):
+        rating = i_cont / vehicle.dcm_rms_factor(duty)
+        assert abs(rating - quoted) < 0.01, (duty, rating, quoted)
+        assert ("%.2f A" % rating) in open(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "README.md")).read(), duty
+
+
+def test_the_readme_quotes_the_ripple_table():
+    for line in vehicle.copper_ripple_markdown(vehicle.copper_ripple_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "README.md")).read(), line
