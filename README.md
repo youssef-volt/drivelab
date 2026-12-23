@@ -1307,7 +1307,7 @@ Requires Python 3.10+, numpy and matplotlib.
 
 ## Where the thermal capacity sits, which is worth more than the resistance split
 
-The Limits say the thermal path is a chain this repository does not have: a winding-to-case split and
+The Limits used to say the thermal path is a chain this repository does not have: a winding-to-case split and
 a case capacity, both assumed, and no mount at all. `thermal.three_node_advance` puts the mount in -
 winding to case to mount to ambient, each with its own capacity - and `thermal-chain` asks the two
 questions the two-node model already answered for the case, at a *fixed* total resistance of 2 K/W and
@@ -1406,7 +1406,7 @@ because it puts the magnet at 120 C while the winding in this run never passes 6
 
 ## The rotor's own loss, which puts the magnet above the divider
 
-The divider above is what the winding's heat does to the rotor. The Limits say the rotor node has no
+The divider above is what the winding's heat does to the rotor. The Limits used to say the rotor node has no
 source of its own, and a real one does: the air in the gap drags on the rotor as `c_w omega^3`, and
 the stator's ripple swings flux through the magnets as `c_e omega^2`. Both coefficients are assumed - a
 real one is a rotor on a dyno - and the point is how far above the divider the source puts the magnet.
@@ -1711,7 +1711,7 @@ that has no upper temperature is not a conservative one.
 
 ## Reverse recovery, the half of the edge loss that does not fall with the current
 
-The Limits say reverse recovery is not modelled, and that the switching loss is the overlap alone.
+The Limits used to say reverse recovery is not modelled, and that the switching loss is the overlap alone.
 Both halves of an edge are the same term with different physics: the overlap burns `V I t` and the
 diode that was conducting hands over `V Qrr`, so a recovery charge is an edge time of `Qrr / I` added
 to the overlap's `t`. That is the whole of it, and it is why the two behave differently.
@@ -1746,7 +1746,7 @@ switch model is asked for, and the device drop is still assumed.
 
 ## The diode's drop is a curve, and the constant is optimistic where it matters
 
-The Limits say the diode's drop is a constant rather than a curve. A real device is `v0 + rd I`, and
+The Limits used to say the diode's drop is a constant rather than a curve. A real device is `v0 + rd I`, and
 the two halves land in different places. The intercept is the constant the drive section already
 charges. The slope is a resistance in the path for however long that diode conducts - and on the
 non-synchronous bridge it conducts for `1 - D` of the period, which is most of it at part throttle,
