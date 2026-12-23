@@ -474,6 +474,40 @@ resistance: 3.21 V of the 6.41 V rail on a perfect pack, and past the rail at ab
 ten times a realistic pack, which is why the thermal limit is the one that binds - but it is a
 different limit, and a heavier car or a lower battery moves the crossover down rather than away.
 
+## What happens after the winding gives up, which the hold table stops short of
+
+The hold table ends at the winding's limit and says the drive "has to let go". What follows is not a
+controller and not a brake, because this repository has neither: with no torque the car is a mass on a
+slope with rolling resistance and drag, `m dv/dt = m g sin(theta) - crr m g cos(theta) - rho cd A v^2 / 2`,
+and the answer is a roll-back. `vehicle.rollback_rows` integrates that. The two rows that matter are
+the controls: on the flat, and on a grade shallow enough that rolling resistance beats the slope
+(`tan(theta) < crr`, which is 2% at this coefficient), the car does not move at all.
+
+```bash
+python3 -m drivelab rollback
+```
+```
+| grade | acceleration at rest | does it move | to 1 m/s | to 3 m/s | distance in the first second |
+| ---: | ---: | --- | ---: | ---: | ---: |
+| 0% | -0.196 m/s2 | no | - | - | 0.00 m |
+| 1% | -0.098 m/s2 | no | - | - | 0.00 m |
+| 2% | +0.000 m/s2 | no | - | - | 0.00 m |
+| 5% | +0.294 m/s2 | yes | 3.42 s | 10.73 s | 0.15 m |
+| 15% | +1.261 m/s2 | yes | 0.79 s | 2.41 s | 0.63 m |
+| 30% | +2.631 m/s2 | yes | 0.38 s | 1.15 s | 1.31 m |
+
+the steepest grade that still does not move: 2%, and the shallowest that does is 5%, where the slope beats rolling resistance by 0.2939 m/s2 - the balance point is tan(theta) = crr, which is 2% at this coefficient
+```
+
+The 30% row is the one that pairs with the hold table's 21 s: the car reaches 1 m/s in 0.38 s and has
+moved 1.31 m in the first second, so the time the winding bought is worth nothing after it expires
+unless something else is holding the car. The balance point is where the two kinds of row meet, at
+2% - that is `tan(theta) = crr`, arithmetic about the coefficient rather than about the drive, and the
+one grade in this table whose answer depends on no motor at all.
+
+What this does not model: the brake that would hold the car instead, and a controller that would
+release the hold on purpose rather than when the winding forces it.
+
 ### What the drive's own losses cost
 
 Every number in this section runs the motor straight off the pack, which is a controller that loses
@@ -1293,7 +1327,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 161 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 165 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1673,7 +1707,11 @@ that has no upper temperature is not a conservative one.
   takes and how long the winding lasts at it, from the same 2 K/W and 8 J/K nobody measured here, so
   the 21 s at 30% on the 6 kg car is a model output and not a brake's rating - and the section above
   sweeps both constants, which puts the same hold anywhere from 7 s to forever. It is also a steady
-  state: no controller, no holding strategy, and a real drive would use the brake for this.
+  state: no controller, no holding strategy, and a real drive would use the brake for this - and the
+  section above says what follows when the winding gives up: on a 30% grade the car reaches 1 m/s in
+  0.38 s and has moved 1.31 m in the first second, the roll-back starts at the grade where the slope
+  beats rolling resistance (`tan(theta) = crr`, 2% here) rather than at zero, and the brake that would
+  hold it instead is not in the model.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
   and the wheels have no inertia unless you ask for it: every number above is the case where they
   weigh nothing. `inertia` prices the omission, and the omission is not small - a rotor of 4e-6 kg m2

@@ -1297,6 +1297,79 @@ def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
             "can_hold": bool(i_needed <= current_limit_a and v_needed <= motor["vmax"])}
 
 
+#: the speeds a roll-back is timed to, m/s: what a car that has lost its hold reaches, and how soon
+ROLLBACK_SPEEDS = (1.0, 3.0)
+
+
+def rollback_rows(grades=(0.0, 1.0, 2.0, 5.0, 15.0, 30.0), mass_kg: float = 6.0, crr: float = 0.02,
+                  cd: float = 0.9, area_m2: float = 0.05, rho: float = RHO_AIR,
+                  speeds=ROLLBACK_SPEEDS, dt: float = 0.001, t_end: float = 60.0):
+    """What the car does once the drive lets go of the hill, which the hold table stops short of.
+
+    The hold table ends at the winding's limit and says the drive "has to let go". What follows is
+    not a controller and not a brake, because this repository has neither: with no torque the car
+    is a mass on a slope with rolling resistance and drag, ``m dv/dt = m g sin(theta) - crr m g
+    cos(theta) - rho cd A v^2 / 2``, and the answer is a roll-back. The two rows that matter are the
+    controls: on the flat, and on a grade shallow enough that rolling resistance beats the slope
+    (``tan(theta) < crr``, which is 2% at this coefficient), the car does not move at all.
+
+    The time it takes to reach a speed is what says whether the 21 s the winding buys is worth
+    anything without something else holding the car - and the something else is a brake, which is
+    arithmetic this model does not have.
+    """
+    rows = []
+    for grade in grades:
+        slope = math.atan(grade / 100.0)
+        a_rest = G * (math.sin(slope) - crr * math.cos(slope))
+        times = {v: None for v in speeds}
+        v = 0.0
+        t = 0.0
+        distance_at_1s = None
+        x = 0.0
+        if a_rest <= 0.0:
+            rows.append({"grade_pct": grade, "a_rest_mps2": a_rest, "moves": False,
+                         "times_s": times, "distance_at_1s_m": 0.0, "distance_m": 0.0})
+            continue
+        while t < t_end:
+            acc = (G * math.sin(slope) - crr * G * math.cos(slope)
+                   - 0.5 * rho * cd * area_m2 * v * v / mass_kg)
+            v = max(0.0, v + acc * dt)
+            x += v * dt
+            t += dt
+            if distance_at_1s is None and t >= 1.0:
+                distance_at_1s = x
+            for target in speeds:
+                if times[target] is None and v >= target:
+                    times[target] = t
+            if all(times[target] is not None for target in speeds):
+                break
+        rows.append({"grade_pct": grade, "a_rest_mps2": a_rest, "moves": True,
+                     "times_s": times, "distance_at_1s_m": distance_at_1s or x, "distance_m": x})
+    return rows
+
+
+def rollback_markdown(rows) -> str:
+    out = ["| grade | acceleration at rest | does it move | to 1 m/s | to 3 m/s | distance in the first second |",
+           "| ---: | ---: | --- | ---: | ---: | ---: |"]
+    for r in rows:
+        def _t(v):
+            got = r["times_s"][v]
+            return "-" if got is None else "%.2f s" % got
+        out.append("| %.0f%% | %+.3f m/s2 | %s | %s | %s | %.2f m |"
+                   % (r["grade_pct"], r["a_rest_mps2"], "yes" if r["moves"] else "no",
+                      _t(1.0), _t(3.0), r["distance_at_1s_m"]))
+    moving = [r for r in rows if r["moves"]]
+    still = [r for r in rows if not r["moves"]]
+    out.append("")
+    if moving and still:
+        out.append("the steepest grade that still does not move: %.0f%%, and the shallowest that does "
+                   "is %.0f%%, where the slope beats rolling resistance by %.4f m/s2 - the balance "
+                   "point is tan(theta) = crr, which is 2%% at this coefficient"
+                   % (max(r["grade_pct"] for r in still), min(r["grade_pct"] for r in moving),
+                      min(r["a_rest_mps2"] for r in moving)))
+    return "\n".join(out)
+
+
 def hold_sag(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
              current_limit_a=30.0, packs=(0.0, 0.02, 0.05, 0.10, 0.16, 0.20), **kw):
     """How much pack resistance it takes before the drive can no longer hold the hill.

@@ -290,6 +290,17 @@ def cmd_coss(args):
     return rep
 
 
+def cmd_rollback(args):
+    """What the car does once the drive lets go of the hill: nothing, or a roll-back."""
+    rows = vehicle.rollback_rows(grades=tuple(args.grade), mass_kg=args.mass, crr=args.crr,
+                                 speeds=tuple(args.speed))
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.rollback_markdown(rows))
+    return rows
+
+
 def cmd_dcm(args):
     """Discontinuous conduction: where the winding current reaches zero before the period ends."""
     rep = vehicle.dcm_table(duties=tuple(args.duty), v_bus=args.battery,
@@ -886,6 +897,16 @@ def build_parser():
     rp.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.25, 0.5, 0.9])
     rp.add_argument("--json", action="store_true")
     rp.set_defaults(func=cmd_ripple)
+
+    rb = sub.add_parser("rollback", help="what the car does once the drive lets go of the hill")
+    rb.add_argument("--grade", type=float, nargs="+", default=[0.0, 1.0, 2.0, 5.0, 15.0, 30.0],
+                    help="grades, percent")
+    rb.add_argument("--mass", type=float, default=6.0)
+    rb.add_argument("--crr", type=float, default=0.02)
+    rb.add_argument("--speed", type=float, nargs="+", default=[1.0, 3.0],
+                    help="speeds to time the roll-back to, m/s")
+    rb.add_argument("--json", action="store_true")
+    rb.set_defaults(func=cmd_rollback)
 
     dm = sub.add_parser("dcm", help="where the drive leaves continuous conduction")
     dm.add_argument("--duty", type=float, nargs="+", default=[0.1, 0.25, 0.5, 0.75, 0.9],

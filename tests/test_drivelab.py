@@ -2165,6 +2165,35 @@ def test_the_readme_quotes_the_pack_sweep():
         assert line in text, line
 
 
+def test_a_car_on_the_flat_does_not_roll_back():
+    """The control: with no drive and no slope there is nothing to move it."""
+    rows = vehicle.rollback_rows(grades=(0.0,))
+    assert not rows[0]["moves"] and rows[0]["distance_m"] == 0.0, rows[0]
+
+
+def test_and_a_grade_inside_the_rolling_resistance_does_not_either():
+    """The second control, and it is arithmetic: the balance is tan(theta) = crr, 2% here."""
+    rows = {r["grade_pct"]: r for r in vehicle.rollback_rows()}
+    assert not rows[2.0]["moves"], rows[2.0]
+    assert rows[5.0]["moves"], rows[5.0]
+    assert abs(rows[2.0]["a_rest_mps2"]) < 0.01, rows[2.0]
+
+
+def test_a_steeper_hill_rolls_back_sooner():
+    rows = [r for r in vehicle.rollback_rows() if r["moves"]]
+    times = [r["times_s"][1.0] for r in rows]
+    assert all(a > b for a, b in zip(times, times[1:])), times
+
+
+def test_the_readme_quotes_the_rollback_table():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in vehicle.rollback_markdown(vehicle.rollback_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
+
 if __name__ == "__main__":
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
