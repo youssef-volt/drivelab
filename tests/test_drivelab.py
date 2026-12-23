@@ -2287,3 +2287,43 @@ def test_the_readme_quotes_the_ripple_table():
         if line.startswith("|"):
             assert line in open(os.path.join(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))), "README.md")).read(), line
+
+
+def test_the_brake_needs_nothing_on_the_flat_and_the_rolling_force_is_not_its_job():
+    rows = vehicle.brake_rows(grades=(0.0, 30.0))
+    flat = [r for r in rows if r["grade_pct"] == 0.0]
+    assert all(r["brake_force_n"] == 0.0 for r in flat), flat
+    assert all(r["force_n"] > 0.0 for r in flat), "the drive still resists rolling resistance"
+    steep = [r for r in rows if r["grade_pct"] == 30.0][0]
+    assert abs(steep["brake_force_n"] - (steep["grade_force_n"] - steep["roll_force_n"])) < 1e-12
+
+
+def test_the_clamp_force_is_the_torque_over_mu_r_and_falls_with_the_pad():
+    rows = vehicle.brake_rows(grades=(30.0,))
+    for r in rows:
+        assert abs(r["clamp_force_n"] - r["wheel_torque_nm"] / (r["pad_mu"] * r["disc_radius_m"])) < 1e-9
+    by_mu = {r["pad_mu"]: r["clamp_force_n"] for r in rows}
+    lo, hi = min(by_mu), max(by_mu)
+    assert abs(by_mu[lo] / by_mu[hi] - hi / lo) < 1e-9, (by_mu, lo, hi)
+
+
+def test_the_brake_is_a_force_where_the_drive_is_a_thermal_budget():
+    """The section's point: the brake's answer has no thermal path in it and the drive's has."""
+    motor = {"Ke": 0.0100, "R_ohm": 0.050, "vmax": 11.1 / 3 ** 0.5}
+    cool = vehicle.hold(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                        mass_kg=6.0, grade_pct=30.0, current_limit_a=30.0,
+                        thermal={"rth_k_per_w": 2.0, "cth_j_per_k": 8.0})
+    hot = vehicle.hold(motor, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                       mass_kg=6.0, grade_pct=30.0, current_limit_a=30.0,
+                       thermal={"rth_k_per_w": 8.0, "cth_j_per_k": 32.0})
+    assert cool["steady_winding_c"] < hot["steady_winding_c"], (cool, hot)
+    rows = vehicle.brake_rows(grades=(30.0,))
+    assert all("steady_winding_c" not in r for r in rows)
+    assert all(r["clamp_force_n"] > 0.0 for r in rows)
+
+
+def test_the_readme_quotes_the_brake_table():
+    for line in vehicle.brake_markdown(vehicle.brake_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in open(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), "README.md")).read(), line

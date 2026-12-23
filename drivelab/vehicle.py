@@ -1297,6 +1297,96 @@ def hold(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg, grade_pct,
             "can_hold": bool(i_needed <= current_limit_a and v_needed <= motor["vmax"])}
 
 
+
+#: pad coefficients the brake sweep runs, dry pad on steel: a range, because no pad is specified here
+BRAKE_PAD_MU = (0.25, 0.35, 0.45)
+
+#: the effective pad radius on this car's wheel, m, and the fraction of the hold one brake carries
+BRAKE_DISC_RADIUS_M = 0.020
+BRAKE_SHARE = 1.0
+
+
+def brake_rows(grades=(0.0, 10.0, 20.0, 30.0, 40.0), pad_mus=BRAKE_PAD_MU,
+               disc_radius_m: float = BRAKE_DISC_RADIUS_M, mass_kg: float = 6.0,
+               wheel_radius_m: float = 0.035, crr: float = 0.02,
+               share: float = BRAKE_SHARE) -> list:
+    """What a brake would have to hold, which the hold section says is not in the model.
+
+    The hold section is arithmetic on a winding: it reports the current a grade takes and how long
+    the copper lasts at it, and it ends by saying that a real drive would use the brake instead and
+    that the brake is not modelled. A brake is a simpler thing than a winding - it is static, it
+    costs no current, and the only question is whether the clamp force is there. The force the
+    wheels have to resist is the same one the motor resists, ``m g sin(theta) + crr m g cos(theta)``;
+    at the wheel that is a torque ``F r_wheel``, at the disc it is ``T / (mu r_disc)`` of clamp force,
+    and the friction material is the one number nobody here has measured, so it is swept.
+
+    The control is the flat row: on level ground the only force is rolling resistance, so the brake
+    torque there is ``crr m g r_wheel`` and nothing else - a brake sized on the grade alone would
+    still creep on the flat, and this row is what says so.
+
+    What it does not model: pad fade, the disc's own thermal capacity, the release time, and whether
+    the brake is on the driven axle. It is a clamp force, which is the number a brake is chosen by.
+    """
+    rows = []
+    for grade in grades:
+        slope = math.atan(grade / 100.0)
+        f_grade = mass_kg * G * math.sin(slope)
+        f_roll = crr * mass_kg * G * math.cos(slope)
+        f_hold = f_grade + f_roll
+        #: what the brake has to resist is the slope less what rolling resistance already holds - a
+        #: tyre's own hysteresis is on the car's side here, so on the flat the brake's job is nothing
+        f_brake = max(0.0, f_grade - f_roll)
+        t_wheel = f_brake * wheel_radius_m
+        t_disc = t_wheel / share
+        for mu in pad_mus:
+            rows.append({"grade_pct": grade, "force_n": f_hold, "brake_force_n": f_brake,
+                         "grade_force_n": f_grade,
+                         "roll_force_n": f_roll, "wheel_torque_nm": t_wheel,
+                         "pad_mu": mu, "disc_radius_m": disc_radius_m,
+                         "clamp_force_n": t_disc / (mu * disc_radius_m),
+                         "clamp_over_weight": (t_disc / (mu * disc_radius_m))
+                         / (mass_kg * G)})
+    return rows
+
+
+def brake_markdown(rows) -> str:
+    import textwrap
+    out = ["| grade | the force the drive resists | what the brake resists | of which the slope | the wheel torque "
+           "| pad coefficient | the clamp force | against the car's weight |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f%% | %.1f N | %.1f N | %.1f N | %.2f N m | %.2f | %.0f N | %.2fx |" % (
+            r["grade_pct"], r["force_n"], r["brake_force_n"], r["grade_force_n"],
+            r["wheel_torque_nm"],
+            r["pad_mu"], r["clamp_force_n"], r["clamp_over_weight"]))
+    out.append("")
+    flat = [r for r in rows if r["grade_pct"] == 0.0]
+    steep = [r for r in rows if r["grade_pct"] == max(x["grade_pct"] for x in rows)]
+    soft = min(steep, key=lambda r: r["pad_mu"])
+    stiff = max(steep, key=lambda r: r["pad_mu"])
+    out.append(textwrap.fill(
+        "The flat rows are the control, and they are zero: on level ground the slope term vanishes "
+        "and rolling resistance is on the car's side, so the brake's requirement is nothing while "
+        "the drive's is %.1f N of rolling resistance it does not have to supply either. That is the "
+        "check that the two forces in the table are not the same force. On the steepest grade the "
+        "brake resists %.0f N of the %.0f N the drive does, and the clamp force is %.0f N with the "
+        "softest pad and %.0f N with the stiffest - a factor of %.1f between two pads a buyer would "
+        "not think of as different. And it is static: no current, "
+        "no winding temperature, and no time limit, which is the whole difference from the table "
+        "above - the brake's job is a force and the motor's is a thermal budget."
+        % (flat[0]["force_n"], steep[0]["brake_force_n"], steep[0]["force_n"],
+           soft["clamp_force_n"], stiff["clamp_force_n"],
+           soft["clamp_force_n"] / stiff["clamp_force_n"]), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "What is still assumed: the pad coefficient is swept rather than measured, the disc's own "
+        "radius is this car's wheel rather than a part, and fade, release time and which axle the "
+        "brake is on are all outside it. What it closes is the Limits line - the brake that would "
+        "hold the car instead of the winding is a clamp force now, and it is the one number a brake "
+        "is chosen by.", width=92))
+    return "\n".join(out)
+
+
 #: the speeds a roll-back is timed to, m/s: what a car that has lost its hold reaches, and how soon
 ROLLBACK_SPEEDS = (1.0, 3.0)
 

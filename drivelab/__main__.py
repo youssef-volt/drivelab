@@ -442,6 +442,18 @@ def cmd_hold(args):
     return out
 
 
+def cmd_brake(args):
+    """What a brake would have to hold, which the hold section says is not in the model."""
+    rows = vehicle.brake_rows(grades=args.grades, pad_mus=tuple(args.mu),
+                              disc_radius_m=args.disc, mass_kg=args.mass,
+                              wheel_radius_m=args.wheel)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.brake_markdown(rows))
+    return rows
+
+
 def cmd_assumptions(args):
     """Move each vehicle assumption on its own and say what it costs the car."""
     with open(args.fit) as fh:
@@ -755,6 +767,15 @@ def build_parser():
     ine.add_argument("--driven-wheels", type=int, default=2)
     ine.add_argument("--json", action="store_true")
     ine.set_defaults(func=cmd_inertia)
+
+    bk = sub.add_parser("brake", help="what a brake would have to hold, which the drive should not")
+    bk.add_argument("--mass", type=float, default=6.0)
+    bk.add_argument("--wheel", type=float, default=0.035)
+    bk.add_argument("--disc", type=float, default=vehicle.BRAKE_DISC_RADIUS_M)
+    bk.add_argument("--mu", type=float, nargs="+", default=list(vehicle.BRAKE_PAD_MU))
+    bk.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
+    bk.add_argument("--json", action="store_true")
+    bk.set_defaults(func=cmd_brake)
 
     hd = sub.add_parser("hold", help="what it takes to hold the car still on a grade")
     hd.add_argument("--fit", default="results/fit_results.json")

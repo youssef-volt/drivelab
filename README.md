@@ -474,6 +474,57 @@ resistance: 3.21 V of the 6.41 V rail on a perfect pack, and past the rail at ab
 ten times a realistic pack, which is why the thermal limit is the one that binds - but it is a
 different limit, and a heavier car or a lower battery moves the crossover down rather than away.
 
+## The brake, which is a force and not a thermal budget
+
+The hold section is arithmetic on a winding: the current a grade takes and how long the copper lasts
+at it, ending with the note that a real drive would use the brake instead and that the brake is not
+modelled. A brake is the simpler of the two - static, no current, no winding temperature, no time
+limit - and the only question it has is whether the clamp force is there. The force the wheels have
+to resist is the slope less whatever rolling resistance already holds, at the wheel it is a torque
+`F r_wheel`, and at the disc it is `T / (mu r_disc)` of clamp force. The pad's coefficient is the one
+number nobody here has measured, so it is swept.
+
+```bash
+python3 -m drivelab brake
+```
+```
+<!-- brake:start -->
+| grade | the force the drive resists | what the brake resists | of which the slope | the wheel torque | pad coefficient | the clamp force | against the car's weight |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0% | 1.2 N | 0.0 N | 0.0 N | 0.00 N m | 0.25 | 0 N | 0.00x |
+| 0% | 1.2 N | 0.0 N | 0.0 N | 0.00 N m | 0.35 | 0 N | 0.00x |
+| 0% | 1.2 N | 0.0 N | 0.0 N | 0.00 N m | 0.45 | 0 N | 0.00x |
+| 10% | 7.0 N | 4.7 N | 5.9 N | 0.16 N m | 0.25 | 33 N | 0.56x |
+| 10% | 7.0 N | 4.7 N | 5.9 N | 0.16 N m | 0.35 | 23 N | 0.40x |
+| 10% | 7.0 N | 4.7 N | 5.9 N | 0.16 N m | 0.45 | 18 N | 0.31x |
+| 20% | 12.7 N | 10.4 N | 11.5 N | 0.36 N m | 0.25 | 73 N | 1.24x |
+| 20% | 12.7 N | 10.4 N | 11.5 N | 0.36 N m | 0.35 | 52 N | 0.88x |
+| 20% | 12.7 N | 10.4 N | 11.5 N | 0.36 N m | 0.45 | 40 N | 0.69x |
+| 30% | 18.0 N | 15.8 N | 16.9 N | 0.55 N m | 0.25 | 111 N | 1.88x |
+| 30% | 18.0 N | 15.8 N | 16.9 N | 0.55 N m | 0.35 | 79 N | 1.34x |
+| 30% | 18.0 N | 15.8 N | 16.9 N | 0.55 N m | 0.45 | 61 N | 1.04x |
+| 40% | 23.0 N | 20.8 N | 21.9 N | 0.73 N m | 0.25 | 145 N | 2.47x |
+| 40% | 23.0 N | 20.8 N | 21.9 N | 0.73 N m | 0.35 | 104 N | 1.76x |
+| 40% | 23.0 N | 20.8 N | 21.9 N | 0.73 N m | 0.45 | 81 N | 1.37x |
+
+The flat rows are the control, and they are zero: on level ground the slope term vanishes
+and rolling resistance is on the car's side, so the brake's requirement is nothing while the
+drive's is 1.2 N of rolling resistance it does not have to supply either. That is the check
+that the two forces in the table are not the same force. On the steepest grade the brake
+resists 21 N of the 23 N the drive does, and the clamp force is 145 N with the softest pad
+and 81 N with the stiffest - a factor of 1.8 between two pads a buyer would not think of as
+different. And it is static: no current, no winding temperature, and no time limit, which is
+the whole difference from the table above - the brake's job is a force and the motor's is a
+thermal budget.
+
+What is still assumed: the pad coefficient is swept rather than measured, the disc's own
+radius is this car's wheel rather than a part, and fade, release time and which axle the
+brake is on are all outside it. What it closes is the Limits line - the brake that would
+hold the car instead of the winding is a clamp force now, and it is the one number a brake
+is chosen by.
+<!-- brake:end -->
+```
+
 ## What happens after the winding gives up, which the hold table stops short of
 
 The hold table ends at the winding's limit and says the drive "has to let go". What follows is not a
@@ -1288,6 +1339,9 @@ python3 -m drivelab sensitivity --fit results/fit_results.json --rank 0
 # 3b1. and what it takes to hold the car still on a grade, for how long
 python3 -m drivelab hold --mass 6 --grades 0 10 20 30 40
 
+# 3b1. what a brake would have to hold instead, which is a force and not a thermal budget
+python3 -m drivelab brake --mass 6 --grades 0 10 20 30 40
+
 # 3b2. and how far each vehicle assumption moves them, one at a time
 python3 -m drivelab assumptions --fit results/fit_results.json --rank 0
 
@@ -1327,7 +1381,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 165 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 169 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1711,7 +1765,11 @@ that has no upper temperature is not a conservative one.
   section above says what follows when the winding gives up: on a 30% grade the car reaches 1 m/s in
   0.38 s and has moved 1.31 m in the first second, the roll-back starts at the grade where the slope
   beats rolling resistance (`tan(theta) = crr`, 2% here) rather than at zero, and the brake that would
-  hold it instead is not in the model.
+  hold it instead is a clamp force now (`brake_rows`, `python3 -m drivelab brake`, the section
+  below): on the flat its requirement is zero because rolling resistance is on the car's side, and on
+  a 40% grade it resists 20.8 N of the 23.0 N the drive does, which is 145 N of clamp force on the
+  softest pad in the sweep and 81 N on the stiffest. Fade, release time and which axle it is on are
+  still outside it.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
   and the wheels have no inertia unless you ask for it: every number above is the case where they
   weigh nothing. `inertia` prices the omission, and the omission is not small - a rotor of 4e-6 kg m2
