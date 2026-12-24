@@ -454,6 +454,26 @@ def cmd_brake(args):
     return rows
 
 
+def cmd_brake_release(args):
+    """What the release time of a brake costs, which the brake table says is not in the model."""
+    with open(args.fit) as fh:
+        rows = json.load(fh)["rows"]
+    if not 0 <= args.rank < len(rows):
+        raise SystemExit("rank %d out of range: %d groups in %s" % (args.rank, len(rows), args.fit))
+    best = rows[args.rank]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    out = vehicle.brake_release_rows(motor, battery_v=args.battery, gear_ratio=args.gear,
+                                     wheel_radius_m=args.wheel, mass_kg=args.mass,
+                                     grade_pct=args.grade, current_limit_a=args.current,
+                                     pad_mu=args.mu, taus=tuple(args.tau), dead_s=args.dead,
+                                     factors=tuple(args.factor))
+    if args.json:
+        print(json.dumps(out, indent=1))
+        return out
+    print(vehicle.brake_release_markdown(out))
+    return out
+
+
 def cmd_assumptions(args):
     """Move each vehicle assumption on its own and say what it costs the car."""
     with open(args.fit) as fh:
@@ -776,6 +796,26 @@ def build_parser():
     bk.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
     bk.add_argument("--json", action="store_true")
     bk.set_defaults(func=cmd_brake)
+
+    br = sub.add_parser("brake-release", help="what a brake's release time costs a hill start")
+    br.add_argument("--fit", default="results/fit_results.json")
+    br.add_argument("--rank", type=int, default=0)
+    br.add_argument("--battery", type=float, default=7.4)
+    br.add_argument("--gear", type=float, default=8.0)
+    br.add_argument("--wheel", type=float, default=0.035)
+    br.add_argument("--mass", type=float, default=6.0)
+    br.add_argument("--current", type=float, default=30.0)
+    br.add_argument("--grade", type=float, default=30.0)
+    br.add_argument("--mu", type=float, default=0.35, help="pad coefficient, assumed")
+    br.add_argument("--tau", type=float, nargs="+", default=list(vehicle.BRAKE_RELEASE_TAUS),
+                    help="release time constants, s - no brake here is a part, so these are a sweep")
+    br.add_argument("--dead", type=float, default=vehicle.BRAKE_RELEASE_DEAD_S,
+                    help="dead time before the clamp starts to fall, s")
+    br.add_argument("--factor", type=float, nargs="+",
+                    default=list(vehicle.BRAKE_RELEASE_FACTORS),
+                    help="the drive's current as a multiple of the current the grade needs")
+    br.add_argument("--json", action="store_true")
+    br.set_defaults(func=cmd_brake_release)
 
     hd = sub.add_parser("hold", help="what it takes to hold the car still on a grade")
     hd.add_argument("--fit", default="results/fit_results.json")

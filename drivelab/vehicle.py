@@ -1324,8 +1324,9 @@ def brake_rows(grades=(0.0, 10.0, 20.0, 30.0, 40.0), pad_mus=BRAKE_PAD_MU,
     torque there is ``crr m g r_wheel`` and nothing else - a brake sized on the grade alone would
     still creep on the flat, and this row is what says so.
 
-    What it does not model: pad fade, the disc's own thermal capacity, the release time, and whether
-    the brake is on the driven axle. It is a clamp force, which is the number a brake is chosen by.
+    What it does not model: pad fade, the disc's own thermal capacity, and whether the brake is on
+    the driven axle. It is a clamp force, which is the number a brake is chosen by. The release time
+    is priced separately, in ``brake_release_rows`` below.
     """
     rows = []
     for grade in grades:
@@ -1380,10 +1381,164 @@ def brake_markdown(rows) -> str:
     out.append("")
     out.append(textwrap.fill(
         "What is still assumed: the pad coefficient is swept rather than measured, the disc's own "
-        "radius is this car's wheel rather than a part, and fade, release time and which axle the "
-        "brake is on are all outside it. What it closes is the Limits line - the brake that would "
-        "hold the car instead of the winding is a clamp force now, and it is the one number a brake "
-        "is chosen by.", width=92))
+        "radius is this car's wheel rather than a part, and fade and which axle the brake is on are "
+        "both outside it. The release time is no longer one of them: the section below prices it "
+        "(`python3 -m drivelab brake-release`), and it is a lag that costs a launch when the drive "
+        "can hold the grade and buys roll-back when it cannot. What it closes is the Limits line - "
+        "the brake that would hold the car instead of the winding is a clamp force now, and it is "
+        "the one number a brake is chosen by.", width=92))
+    return "\n".join(out)
+
+
+#: how fast a brake lets go, s: the clamp's first-order release, and a dead time in front of it. No
+#: brake here is a part, so the whole point of the sweep is that the repository does not know it.
+BRAKE_RELEASE_TAUS = (0.0, 0.02, 0.1, 0.3)
+BRAKE_RELEASE_DEAD_S = 0.02
+
+#: the drive currents a hill start is asked about, as a multiple of the current the grade itself needs
+BRAKE_RELEASE_FACTORS = (0.6, 1.0, 1.5)
+
+
+def brake_release_rows(motor, *, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
+                       mass_kg=6.0, grade_pct=30.0, current_limit_a=30.0, crr=0.02, cd=0.9,
+                       area_m2=0.05, drivetrain_eff=0.9, traction_mu=0.9, pad_mu=0.35,
+                       disc_radius_m=BRAKE_DISC_RADIUS_M, taus=BRAKE_RELEASE_TAUS,
+                       dead_s=BRAKE_RELEASE_DEAD_S, factors=BRAKE_RELEASE_FACTORS,
+                       dt=1e-4, t_end=2.0):
+    """What the release time of a brake costs, which the brake table says is not in the model.
+
+    The brake table is a clamp force and it says so: fade, the disc's thermal capacity, the release
+    time and which axle the brake is on are all outside it. The release time is the one of those
+    that needs no new material property - the clamp does not let go in an instant, and everything
+    the drive pushes while it is still biting goes into the pad. So the clamp is a first-order decay
+    after a dead time, ``F_b(t) = F_b0 exp(-(t - t_d) / tau)``, and the car is the point mass this
+    repository already has, with the drive's current from the same voltage equation, the traction
+    cap from the launch section, rolling resistance, drag and the grade.
+
+    The sweep is over the drive's current as a multiple of what the grade itself needs, because that
+    is what decides whether a release time is a cost or a help:
+
+    - at or above the hold current the car is pushed into the brake while it lets go, the pad does
+      the work, and the launch is late by however long the clamp takes to fall below the surplus;
+    - below it the car rolls back, and the brake that has not let go yet is holding it - so a slow
+      release buys roll-back distance, which is the opposite of what it costs in the first case.
+
+    The control is the zero-time constant: the clamp is gone before the first step, so the pad does
+    no work at all and the row has to read zero joules. A pad energy that is not zero there is the
+    integrator charging the pad for force instead of for work.
+    """
+    slope = math.atan(grade_pct / 100.0)
+    f_grade = mass_kg * G * math.sin(slope)
+    f_roll = crr * mass_kg * G * math.cos(slope)
+    #: the same arithmetic the hold table does: the current that holds the grade, at zero speed
+    i_hold = (f_grade + f_roll) * wheel_radius_m / (gear_ratio * drivetrain_eff * motor["Ke"])
+    f_traction = traction_mu * mass_kg * G * math.cos(slope)
+    brake = [r for r in brake_rows(grades=(grade_pct,), pad_mus=(pad_mu,),
+                                   disc_radius_m=disc_radius_m, mass_kg=mass_kg,
+                                   wheel_radius_m=wheel_radius_m, crr=crr)][0]
+    f_brake0 = brake["brake_force_n"]
+    rows = []
+    for factor in factors:
+        i_cmd = min(factor * i_hold, current_limit_a)
+        for tau in taus:
+            v = 0.0
+            s = 0.0
+            pad_j = 0.0
+            t_move = None
+            peak = 0.0
+            distance_1s = 0.0
+            steps = int(round(t_end / dt))
+            for k in range(steps):
+                t = k * dt
+                #: the dead time is in front of the decay, and it applies to the control too: a
+                #: clamp with no release lag at all still does not let go in the same instant
+                if t <= dead_s:
+                    f_brake = f_brake0
+                elif tau > 0.0:
+                    f_brake = f_brake0 * math.exp(-(t - dead_s) / tau)
+                else:
+                    f_brake = 0.0
+                w_motor = v * gear_ratio / wheel_radius_m
+                i = (battery_v - motor["Ke"] * w_motor) / motor["R_ohm"]
+                i = max(0.0, min(i, i_cmd))
+                f_drive = min(motor["Ke"] * i * gear_ratio * drivetrain_eff / wheel_radius_m,
+                              f_traction)
+                drag = 0.5 * RHO_AIR * cd * area_m2 * v * v
+                if abs(v) < 1e-9:
+                    surplus = f_drive - f_grade
+                    if abs(surplus) <= f_brake + f_roll:
+                        a = 0.0
+                    else:
+                        a = math.copysign((abs(surplus) - f_brake - f_roll) / mass_kg, surplus)
+                else:
+                    resist = f_brake + f_roll + drag
+                    a = (f_drive - f_grade - math.copysign(resist, v)) / mass_kg
+                v_next = v + a * dt
+                if v != 0.0 and v_next * v < 0.0:
+                    v_next = 0.0
+                s += 0.5 * (v + v_next) * dt
+                pad_j += f_brake * abs(0.5 * (v + v_next)) * dt
+                v = v_next
+                peak = max(peak, abs(v))
+                if t_move is None and abs(v) > 0.01:
+                    t_move = t
+                if abs(t - 1.0) < 0.5 * dt:
+                    distance_1s = s
+            rows.append({"factor": factor, "tau_s": tau, "current_a": i_cmd,
+                         "drive_force_n": motor["Ke"] * i_cmd * gear_ratio * drivetrain_eff
+                         / wheel_radius_m,
+                         "brake_force_n": f_brake0, "hold_current_a": i_hold,
+                         "move_s": t_move, "pad_j": pad_j, "distance_1s_m": distance_1s,
+                         "peak_speed_mps": peak})
+    return rows
+
+
+def brake_release_markdown(rows) -> str:
+    import textwrap
+    out = ["| the drive, x the hold current | the release time constant | the clamp force it starts with "
+           "| the car moves at | what the pad absorbs | where the car is at 1 s | its fastest |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        moved = "never" if r["move_s"] is None else "%.3f s" % r["move_s"]
+        out.append("| %.1fx | %.2f s | %.1f N | %s | %.2f J | %+.3f m | %.3f m/s |" % (
+            r["factor"], r["tau_s"], r["brake_force_n"], moved, r["pad_j"],
+            r["distance_1s_m"], r["peak_speed_mps"]))
+    out.append("")
+    by = {(r["factor"], r["tau_s"]): r for r in rows}
+    factors = sorted({r["factor"] for r in rows})
+    taus = sorted({r["tau_s"] for r in rows})
+    fastest = max(factors)
+    slowest = min(factors)
+    control = by[(fastest, 0.0)]
+    slow = by[(fastest, taus[-1])]
+    roll_control = by[(slowest, 0.0)]
+    roll_slow = by[(slowest, taus[-1])]
+    held = by[(1.0, taus[-1])] if (1.0, taus[-1]) in by else None
+    out.append(textwrap.fill(
+        "The zero-time-constant rows are the control. The clamp still holds for the dead time and "
+        "then is gone, so at %.1fx the pad absorbs %.2f J - a brake that has let go does no work - "
+        "and the car leaves at %.3f s. At the slowest release the same car is at %+.3f m after 1 s "
+        "against %+.3f m, so %.2f m of launch is what the release costs, and the pad takes %.2f J "
+        "doing it. The other side of the same lag is the rows at the top: at %.1fx the drive cannot "
+        "hold the grade, the car rolls back %+.3f m in the first second with the brake already gone, "
+        "and %+.3f m with it still fading - so a slow release buys back %.2f m of roll-back, which "
+        "is the same lag doing the opposite job. The %.1fx row is the third answer: the drive holds "
+        "the grade itself, nothing moves at any release time, and the brake is not part of the "
+        "question."
+        % (fastest, control["pad_j"], control["move_s"] or 0.0,
+           slow["distance_1s_m"], control["distance_1s_m"],
+           control["distance_1s_m"] - slow["distance_1s_m"], slow["pad_j"],
+           slowest, roll_control["distance_1s_m"], roll_slow["distance_1s_m"],
+           roll_slow["distance_1s_m"] - roll_control["distance_1s_m"],
+           1.0 if held is not None else fastest), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "What the joules are worth: the pad absorbs the clamp force times the distance the car moves "
+        "while it is still biting, so the number goes with the car's weight and with the grade, and "
+        "this is a %.1f kg car. What is still outside it is fade - the coefficient falling as the "
+        "pad heats - which needs the pad's own thermal capacity, and the disc's temperature, and "
+        "neither is a part this repository has."
+        % (6.0,), width=92))
     return "\n".join(out)
 
 

@@ -518,11 +518,62 @@ the whole difference from the table above - the brake's job is a force and the m
 thermal budget.
 
 What is still assumed: the pad coefficient is swept rather than measured, the disc's own
-radius is this car's wheel rather than a part, and fade, release time and which axle the
-brake is on are all outside it. What it closes is the Limits line - the brake that would
-hold the car instead of the winding is a clamp force now, and it is the one number a brake
-is chosen by.
+radius is this car's wheel rather than a part, and fade and which axle the brake is on are
+both outside it. The release time is no longer one of them: the section below prices it
+(`python3 -m drivelab brake-release`), and it is a lag that costs a launch when the drive
+can hold the grade and buys roll-back when it cannot. What it closes is the Limits line -
+the brake that would hold the car instead of the winding is a clamp force now, and it is the
+one number a brake is chosen by.
 <!-- brake:end -->
+```
+
+## What the brake's release time costs, which the brake table leaves outside it
+
+The brake table is a clamp force and it ends by naming what it leaves out: fade, the disc's thermal
+capacity, the release time, and which axle the brake is on. The release time is the one of those that
+needs no new material property. The clamp does not let go in an instant - it holds for a dead time and
+then falls with a time constant, `F_b(t) = F_b0 exp(-(t - t_d) / tau)` - and everything the drive
+pushes while it is still biting goes into the pad. The car is the point mass this repository already
+has, with the drive's current from the same voltage equation, the traction cap from the launch
+section, rolling resistance, drag and the grade. No brake here is a part, so the release time is
+swept rather than chosen, and so is the drive's current - as a multiple of the current the grade
+itself needs, because that is what decides which of three answers the row is.
+
+```bash
+python3 -m drivelab brake-release
+```
+```
+| the drive, x the hold current | the release time constant | the clamp force it starts with | the car moves at | what the pad absorbs | where the car is at 1 s | its fastest |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.6x | 0.00 s | 15.8 N | 0.032 s | 0.00 J | -0.397 m | 1.629 m/s |
+| 0.6x | 0.02 s | 15.8 N | 0.070 s | 0.00 J | -0.363 m | 1.594 m/s |
+| 0.6x | 0.10 s | 15.8 N | 0.189 s | 0.02 J | -0.246 m | 1.453 m/s |
+| 0.6x | 0.30 s | 15.8 N | 0.457 s | 0.18 J | -0.074 m | 1.101 m/s |
+| 1.0x | 0.00 s | 15.8 N | never | 0.00 J | +0.000 m | 0.000 m/s |
+| 1.0x | 0.02 s | 15.8 N | never | 0.00 J | +0.000 m | 0.000 m/s |
+| 1.0x | 0.10 s | 15.8 N | never | 0.00 J | +0.000 m | 0.000 m/s |
+| 1.0x | 0.30 s | 15.8 N | never | 0.00 J | +0.000 m | 0.000 m/s |
+| 1.5x | 0.00 s | 15.8 N | 0.027 s | 0.00 J | +0.721 m | 2.943 m/s |
+| 1.5x | 0.02 s | 15.8 N | 0.050 s | 0.00 J | +0.676 m | 2.902 m/s |
+| 1.5x | 0.10 s | 15.8 N | 0.115 s | 0.07 J | +0.518 m | 2.721 m/s |
+| 1.5x | 0.30 s | 15.8 N | 0.253 s | 0.59 J | +0.256 m | 2.262 m/s |
+
+The zero-time-constant rows are the control. The clamp still holds for the dead time and
+then is gone, so at 1.5x the pad absorbs 0.00 J - a brake that has let go does no work - and
+the car leaves at 0.027 s. At the slowest release the same car is at +0.256 m after 1 s
+against +0.721 m, so 0.47 m of launch is what the release costs, and the pad takes 0.59 J
+doing it. The other side of the same lag is the rows at the top: at 0.6x the drive cannot
+hold the grade, the car rolls back -0.397 m in the first second with the brake already gone,
+and -0.074 m with it still fading - so a slow release buys back 0.32 m of roll-back, which
+is the same lag doing the opposite job. The 1.0x row is the third answer: the drive holds
+the grade itself, nothing moves at any release time, and the brake is not part of the
+question.
+
+What the joules are worth: the pad absorbs the clamp force times the distance the car moves
+while it is still biting, so the number goes with the car's weight and with the grade, and
+this is a 6.0 kg car. What is still outside it is fade - the coefficient falling as the pad
+heats - which needs the pad's own thermal capacity, and the disc's temperature, and neither
+is a part this repository has.
 ```
 
 ## What happens after the winding gives up, which the hold table stops short of
@@ -1381,7 +1432,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 169 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 174 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1768,8 +1819,10 @@ that has no upper temperature is not a conservative one.
   hold it instead is a clamp force now (`brake_rows`, `python3 -m drivelab brake`, the section
   below): on the flat its requirement is zero because rolling resistance is on the car's side, and on
   a 40% grade it resists 20.8 N of the 23.0 N the drive does, which is 145 N of clamp force on the
-  softest pad in the sweep and 81 N on the stiffest. Fade, release time and which axle it is on are
-  still outside it.
+  softest pad in the sweep and 81 N on the stiffest. Fade and which axle it is on are still outside
+  it; the release time is priced in the section above (`brake-release`), and it is the same lag doing
+  two jobs - on a drive that can hold the grade it costs 0.47 m of the launch and 0.59 J in the pad
+  at a 0.3 s release, and on a drive that cannot it buys back 0.32 m of the roll-back.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox
   and the wheels have no inertia unless you ask for it: every number above is the case where they
   weigh nothing. `inertia` prices the omission, and the omission is not small - a rotor of 4e-6 kg m2

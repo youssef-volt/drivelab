@@ -2327,3 +2327,62 @@ def test_the_readme_quotes_the_brake_table():
         if line.startswith("|"):
             assert line in open(os.path.join(os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))), "README.md")).read(), line
+
+
+def _release_car(**kw):
+    """The README's 6 kg, 30% grade, 30 A car, for the brake's release time."""
+    import json as _json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    best = _json.load(open(os.path.join(root, "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": best["Ke"], "R_ohm": best["R_mohm"] / 1000.0}
+    return vehicle.brake_release_rows(motor, battery_v=7.4, gear_ratio=8.0, wheel_radius_m=0.035,
+                                      mass_kg=6.0, current_limit_a=30.0, grade_pct=30.0, **kw)
+
+
+def test_the_release_time_costs_nothing_when_the_clamp_is_already_gone():
+    """The control: a brake that has let go does no work, so the pad's energy has to read zero."""
+    rows = _release_car()
+    control = [r for r in rows if r["tau_s"] == 0.0]
+    for r in control:
+        assert r["pad_j"] == 0.0, r
+    launch = [r for r in control if r["factor"] == max(x["factor"] for x in rows)][0]
+    assert abs(launch["move_s"] - vehicle.BRAKE_RELEASE_DEAD_S) < 0.02, launch
+    assert launch["distance_1s_m"] > 0.5, launch
+
+
+def test_a_slow_release_delays_the_launch_and_charges_the_pad():
+    rows = _release_car()
+    fast = max(r["factor"] for r in rows)
+    launchers = [r for r in rows if r["factor"] == fast]
+    moves = [r["move_s"] for r in launchers]
+    assert moves == sorted(moves), moves
+    pad = [r["pad_j"] for r in launchers]
+    assert pad == sorted(pad), pad
+    assert pad[-1] > 0.1, pad
+    assert launchers[-1]["distance_1s_m"] < launchers[0]["distance_1s_m"] - 0.3, launchers
+
+
+def test_the_same_lag_buys_roll_back_when_the_drive_cannot_hold():
+    rows = _release_car()
+    slow = min(r["factor"] for r in rows)
+    rollers = [r for r in rows if r["factor"] == slow]
+    assert all(r["distance_1s_m"] < 0.0 for r in rollers), rollers
+    # the clamp that has not let go yet is holding the car, so a slower release rolls back less
+    assert rollers[-1]["distance_1s_m"] > rollers[0]["distance_1s_m"] + 0.2, rollers
+
+
+def test_a_drive_that_holds_the_grade_needs_no_brake_at_any_release_time():
+    rows = _release_car()
+    held = [r for r in rows if r["factor"] == 1.0]
+    assert len(held) == len(vehicle.BRAKE_RELEASE_TAUS), held
+    for r in held:
+        assert r["move_s"] is None, r
+        assert r["pad_j"] == 0.0, r
+
+
+def test_the_readme_quotes_the_release_table():
+    rows = _release_car()
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in vehicle.brake_release_markdown(rows).splitlines():
+        assert line in text, line
