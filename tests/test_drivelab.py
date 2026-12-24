@@ -2194,16 +2194,6 @@ def test_the_readme_quotes_the_rollback_table():
 
 
 
-if __name__ == "__main__":
-    tests = [(name, fn) for name, fn in sorted(globals().items())
-             if name.startswith("test_") and callable(fn)]
-    for name, fn in tests:
-        fn()
-        print("ok  ", name)
-    print("all %d tests passed" % len(tests))
-
-
-
 _dcm = vehicle.dcm_table()
 
 
@@ -2386,3 +2376,86 @@ def test_the_readme_quotes_the_release_table():
     text = open(os.path.join(root, "README.md")).read()
     for line in vehicle.brake_release_markdown(rows).splitlines():
         assert line in text, line
+
+
+def test_the_axle_table_is_zero_on_the_flat_and_moves_forward_on_a_grade():
+    rows = vehicle.axle_brake_rows(grades=(0.0, 40.0), biases=(0.6,))
+    flat, steep = rows
+    assert flat["use_front"] == 0.0 and flat["use_rear"] == 0.0, flat      # rolling resistance holds it
+    assert steep["front_n"] > flat["front_n"] and steep["rear_n"] < flat["rear_n"], (flat, steep)
+
+
+def test_the_ideal_bias_is_the_static_split_on_the_flat_and_moves_forward_with_grade():
+    flat = vehicle.axle_brake_rows(grades=(0.0,), biases=(0.5,))[0]
+    assert abs(flat["ideal_bias"] - vehicle.FRONT_AXLE_SHARE) < 1e-12, flat
+    grades = (0.0, 10.0, 30.0, 40.0)
+    ideals = [vehicle.axle_brake_rows(grades=(g,), biases=(0.5,))[0]["ideal_bias"] for g in grades]
+    assert all(b > a for a, b in zip(ideals, ideals[1:])), ideals
+    assert abs(ideals[0] - 0.5) < 1e-12 and abs(ideals[-1] - 0.62) < 1e-9, ideals
+
+
+def test_a_centre_of_gravity_on_the_ground_puts_no_load_transfer_in_at_all():
+    ideals = [vehicle.axle_brake_rows(grades=(g,), biases=(0.5,), cog_height_m=0.0)[0]["ideal_bias"]
+              for g in (0.0, 20.0, 40.0)]
+    assert len(set(round(x, 12) for x in ideals)) == 1, ideals
+    assert abs(ideals[0] - 0.5) < 1e-12, ideals
+
+
+def test_the_grade_a_bias_can_hold_falls_with_the_tyre_and_with_a_rearward_bias():
+    limits = [vehicle.grade_limit_pct(0.6, tyre_mu=mu) for mu in (1.0, 0.6, 0.4, 0.3, 0.2)]
+    assert all(b < a for a, b in zip(limits, limits[1:])), limits
+    assert 70.0 < limits[0] < 75.0, limits
+    assert 30.0 < limits[3] < 33.0, limits
+    #: more of the force on the front raises the limit, because the front is the axle the grade loads
+    biases = [vehicle.grade_limit_pct(b) for b in vehicle.BRAKE_BIASES]
+    assert all(b > a for a, b in zip(biases, biases[1:])), biases
+
+
+def test_fade_is_the_cold_clamp_over_the_faded_coefficient_and_the_floor_is_what_stops_it():
+    rows = vehicle.fade_rows(temperatures=(20.0, 400.0, 600.0), pad_mus=(0.45,))
+    cold, hot, hottest = rows
+    assert abs(cold["clamp_force_n"] - 81.0) < 0.6, cold
+    assert abs(hot["clamp_force_n"] / cold["clamp_force_n"] - 2.0) < 1e-9, (cold, hot)
+    assert abs(hottest["clamp_force_n"] / cold["clamp_force_n"] - 1.0 / vehicle.FADE_FLOOR) < 1e-9
+    # the floor is doing the work at the top: without it the coefficient would be below it
+    assert vehicle.fade_mu(0.45, 600.0) == 0.45 * vehicle.FADE_FLOOR
+
+
+def test_the_readme_quotes_both_new_tables():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in vehicle.axle_brake_markdown(vehicle.axle_brake_rows()).splitlines():
+        assert line in text, line
+    for line in vehicle.fade_markdown(vehicle.fade_rows()).splitlines():
+        assert line in text, line
+
+
+def test_the_runner_is_the_last_thing_in_this_file():
+    """A runner that sits mid-file silently exempts every test defined after it.
+
+    This file had exactly that: 25 test functions were defined below the `__main__` block, so the
+    block collected 155 of 180 and printed "all 155 tests passed". One of the 25 then failed the
+    moment it ran. The guard is the fix, so it has to check the file it lives in.
+    """
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    source = open(os.path.join(root, "tests", "test_drivelab.py")).read()
+    i = source.index('if __name__ == "__main__":')
+    after = source[i:]
+    #: nothing but the runner's own body and whitespace may follow it
+    tail = re.sub(r'if __name__ == "__main__":(.|\n)*', '', after)
+    assert tail.strip() == "", tail[:200]
+    #: and every test function has to be defined above it
+    above = source[:i]
+    assert len(re.findall(r"^def test_", above, flags=re.MULTILINE)) == \
+        len(re.findall(r"^def test_", source, flags=re.MULTILINE))
+
+
+if __name__ == "__main__":
+    tests = [(name, fn) for name, fn in sorted(globals().items())
+             if name.startswith("test_") and callable(fn)]
+    for name, fn in tests:
+        fn()
+        print("ok  ", name)
+    print("all %d tests passed" % len(tests))

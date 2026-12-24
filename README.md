@@ -517,15 +517,95 @@ different. And it is static: no current, no winding temperature, and no time lim
 the whole difference from the table above - the brake's job is a force and the motor's is a
 thermal budget.
 
-What is still assumed: the pad coefficient is swept rather than measured, the disc's own
-radius is this car's wheel rather than a part, and fade and which axle the brake is on are
-both outside it. The release time is no longer one of them: the section below prices it
-(`python3 -m drivelab brake-release`), and it is a lag that costs a launch when the drive
-can hold the grade and buys roll-back when it cannot. What it closes is the Limits line -
-the brake that would hold the car instead of the winding is a clamp force now, and it is the
-one number a brake is chosen by.
+What is still assumed: the pad coefficient is swept rather than measured, and the disc's own
+radius is this car's wheel rather than a part. Fade and which axle the brake is on are in
+the section below, which prices both. The release time is no longer one of them either: it
+is priced further down (`python3 -m drivelab brake-release`), and it is a lag that costs a
+launch when the drive can hold the grade and buys roll-back when it cannot. What it closes
+is the Limits line - the brake that would hold the car instead of the winding is a clamp
+force now, and it is the one number a brake is chosen by.
 <!-- brake:end -->
 ```
+
+## Which axle, and what fade costs
+
+The brake section ends by naming the two things it does not have: which axle the brake is on, and
+fade. Both are one number away from the clamp force it does compute.
+
+The axle is a question of grip, not of clamp. Standing on a slope, the weight's line through the
+centre of gravity moves load forward by ``m g sin(theta) h / L`` and takes the same amount off the
+rear, so each axle's normal load is a different number on a grade than it is on the flat. A brake bias
+splits the force front and rear, and each axle can only pass what its own load and the tyre's friction
+allow - so the car holds the grade while both are under their own limit, and the axle that reaches its
+limit first is the one that decides.
+
+<!-- brake_axle:start -->
+| grade | bias to the front | front axle load | rear axle load | front at its limit | rear at its limit | first to slip | holds |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 0% | 0.50 | 29.4 N | 29.4 N | 0.00 | 0.00 | front | yes |
+| 0% | 0.60 | 29.4 N | 29.4 N | 0.00 | 0.00 | front | yes |
+| 0% | 0.70 | 29.4 N | 29.4 N | 0.00 | 0.00 | front | yes |
+| 0% | 0.80 | 29.4 N | 29.4 N | 0.00 | 0.00 | front | yes |
+| 10% | 0.50 | 31.0 N | 27.5 N | 0.08 | 0.09 | rear | yes |
+| 10% | 0.60 | 31.0 N | 27.5 N | 0.09 | 0.07 | front | yes |
+| 10% | 0.70 | 31.0 N | 27.5 N | 0.11 | 0.05 | front | yes |
+| 10% | 0.80 | 31.0 N | 27.5 N | 0.12 | 0.03 | front | yes |
+| 20% | 0.50 | 32.3 N | 25.4 N | 0.16 | 0.20 | rear | yes |
+| 20% | 0.60 | 32.3 N | 25.4 N | 0.19 | 0.16 | front | yes |
+| 20% | 0.70 | 32.3 N | 25.4 N | 0.23 | 0.12 | front | yes |
+| 20% | 0.80 | 32.3 N | 25.4 N | 0.26 | 0.08 | front | yes |
+| 30% | 0.50 | 33.3 N | 23.1 N | 0.24 | 0.34 | rear | yes |
+| 30% | 0.60 | 33.3 N | 23.1 N | 0.28 | 0.27 | front | yes |
+| 30% | 0.70 | 33.3 N | 23.1 N | 0.33 | 0.20 | front | yes |
+| 30% | 0.80 | 33.3 N | 23.1 N | 0.38 | 0.14 | front | yes |
+| 40% | 0.50 | 33.9 N | 20.8 N | 0.31 | 0.50 | rear | yes |
+| 40% | 0.60 | 33.9 N | 20.8 N | 0.37 | 0.40 | rear | yes |
+| 40% | 0.70 | 33.9 N | 20.8 N | 0.43 | 0.30 | front | yes |
+| 40% | 0.80 | 33.9 N | 20.8 N | 0.49 | 0.20 | front | yes |
+<!-- brake_axle:end -->
+
+Two controls sit in that table. On the flat every utilisation is zero, because rolling resistance
+already holds the car and the brake's job is nothing - the same control the brake table has. And the
+ideal bias - the split that puts both axles at the same utilisation - comes out at 0.50 on the flat,
+which is the static load split, and rises by 0.03 for every ten points of grade: 0.53 at 10%, 0.59 at
+30%, 0.62 at 40%. A bias chosen on the flat is therefore rear-heavy on every hill, and the steeper
+the hill the more rear-heavy it is.
+
+The number that matters is not the clamp. With this car's geometry and a 0.6 bias the steepest grade
+it can hold is 72.6% on dry rubber, and the same car on a wet road at a tyre coefficient of 0.3 holds
+31.8% - the tyre gives up long before the brake does. That is why the brake table's 40% row is not a
+statement that the car can hold 40%: it is a statement about clamp force, and on a wet road the
+question is already answered no.
+
+<!-- brake_fade:start -->
+| pad temperature | cold coefficient | coefficient there | clamp force for the same hold | against the cold clamp |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 C | 0.25 | 0.250 | 145 N | 1.00x |
+| 20 C | 0.35 | 0.350 | 104 N | 1.00x |
+| 20 C | 0.45 | 0.450 | 81 N | 1.00x |
+| 150 C | 0.25 | 0.207 | 175 N | 1.21x |
+| 150 C | 0.35 | 0.290 | 125 N | 1.21x |
+| 150 C | 0.45 | 0.373 | 97 N | 1.21x |
+| 250 C | 0.25 | 0.174 | 208 N | 1.43x |
+| 250 C | 0.35 | 0.244 | 149 N | 1.43x |
+| 250 C | 0.45 | 0.314 | 116 N | 1.43x |
+| 400 C | 0.25 | 0.125 | 291 N | 2.00x |
+| 400 C | 0.35 | 0.175 | 208 N | 2.00x |
+| 400 C | 0.45 | 0.225 | 162 N | 2.00x |
+| 600 C | 0.25 | 0.075 | 485 N | 3.33x |
+| 600 C | 0.35 | 0.105 | 346 N | 3.33x |
+| 600 C | 0.45 | 0.135 | 269 N | 3.33x |
+<!-- brake_fade:end -->
+
+Fade is the same arithmetic with the pad's coefficient falling instead of the load moving. The clamp
+force a hold needs is ``T_wheel / (mu r_disc)``, so a pad that has lost half its coefficient needs
+twice the clamp for the same grade: at 400 C a brake that holds 40% at 81 N cold needs 162 N, and at
+600 C it needs 269 N. A brake sized on the cold coefficient and a dry pad is sized for a third of the
+force it will be asked for at the bottom of a long descent.
+
+The fade curve is supplied, not measured - a linear drop to half the cold coefficient by 400 C with a
+floor at 0.30 of it, which is what stops the last row at 3.33x rather than letting it run away. No pad
+here is a part, and the floor is the assumption the last row rests on.
 
 ## What the brake's release time costs, which the brake table leaves outside it
 
@@ -1432,7 +1512,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 174 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 181 of them
 python3 tests/test_drivelab.py
 ```
 

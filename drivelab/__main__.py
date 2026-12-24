@@ -474,6 +474,31 @@ def cmd_brake_release(args):
     return out
 
 
+def cmd_brake_axle(args):
+    """Which axle runs out of grip first, and the bias that keeps both of them off it."""
+    rows = vehicle.axle_brake_rows(grades=args.grades, biases=tuple(args.bias),
+                                   mass_kg=args.mass, wheelbase_m=args.wheelbase,
+                                   cog_height_m=args.cog, front_share=args.front,
+                                   tyre_mu=args.tyre_mu)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.axle_brake_markdown(rows))
+    return rows
+
+
+def cmd_brake_fade(args):
+    """What a pad that fades costs in clamp force, which the brake table does not have."""
+    rows = vehicle.fade_rows(temperatures=tuple(args.temperature), pad_mus=tuple(args.mu),
+                             grade_pct=args.grade, mass_kg=args.mass, wheel_radius_m=args.wheel,
+                             disc_radius_m=args.disc)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.fade_markdown(rows))
+    return rows
+
+
 def cmd_assumptions(args):
     """Move each vehicle assumption on its own and say what it costs the car."""
     with open(args.fit) as fh:
@@ -816,6 +841,29 @@ def build_parser():
                     help="the drive's current as a multiple of the current the grade needs")
     br.add_argument("--json", action="store_true")
     br.set_defaults(func=cmd_brake_release)
+
+    ba = sub.add_parser("brake-axle",
+                        help="which axle runs out of grip first, and the bias that keeps both off it")
+    ba.add_argument("--grades", type=float, nargs="+", default=[0.0, 10.0, 20.0, 30.0, 40.0])
+    ba.add_argument("--bias", type=float, nargs="+", default=list(vehicle.BRAKE_BIASES))
+    ba.add_argument("--mass", type=float, default=6.0)
+    ba.add_argument("--wheelbase", type=float, default=vehicle.WHEELBASE_M)
+    ba.add_argument("--cog", type=float, default=vehicle.COG_HEIGHT_M)
+    ba.add_argument("--front", type=float, default=vehicle.FRONT_AXLE_SHARE)
+    ba.add_argument("--tyre-mu", type=float, default=vehicle.TYRE_MU)
+    ba.add_argument("--json", action="store_true")
+    ba.set_defaults(func=cmd_brake_axle)
+
+    bf = sub.add_parser("brake-fade", help="what a pad that fades costs in clamp force")
+    bf.add_argument("--temperature", type=float, nargs="+",
+                    default=[20.0, 150.0, 250.0, 400.0, 600.0])
+    bf.add_argument("--mu", type=float, nargs="+", default=list(vehicle.BRAKE_PAD_MU))
+    bf.add_argument("--grade", type=float, default=40.0)
+    bf.add_argument("--mass", type=float, default=6.0)
+    bf.add_argument("--wheel", type=float, default=0.035)
+    bf.add_argument("--disc", type=float, default=vehicle.BRAKE_DISC_RADIUS_M)
+    bf.add_argument("--json", action="store_true")
+    bf.set_defaults(func=cmd_brake_fade)
 
     hd = sub.add_parser("hold", help="what it takes to hold the car still on a grade")
     hd.add_argument("--fit", default="results/fit_results.json")

@@ -1380,14 +1380,168 @@ def brake_markdown(rows) -> str:
            soft["clamp_force_n"] / stiff["clamp_force_n"]), width=92))
     out.append("")
     out.append(textwrap.fill(
-        "What is still assumed: the pad coefficient is swept rather than measured, the disc's own "
-        "radius is this car's wheel rather than a part, and fade and which axle the brake is on are "
-        "both outside it. The release time is no longer one of them: the section below prices it "
+        "What is still assumed: the pad coefficient is swept rather than measured, and the disc's own "
+        "radius is this car's wheel rather than a part. Fade and which axle the brake is on are in "
+        "the section below, which prices both. The release time is no longer one of them either: it "
+        "is priced further down "
         "(`python3 -m drivelab brake-release`), and it is a lag that costs a launch when the drive "
         "can hold the grade and buys roll-back when it cannot. What it closes is the Limits line - "
         "the brake that would hold the car instead of the winding is a clamp force now, and it is "
         "the one number a brake is chosen by.", width=92))
     return "\n".join(out)
+
+
+#: the car's geometry, supplied: no wheelbase or centre-of-gravity height was measured for a 6 kg
+#: test car, so both are swept rather than asserted, and the sweep brackets a short-wheelbase car with
+#: its mass low and a tall one with its mass high
+WHEELBASE_M = 0.20
+COG_HEIGHT_M = 0.06
+FRONT_AXLE_SHARE = 0.50
+
+#: how the brake's force is split front to rear, supplied: a real car's bias is a proportioning valve
+#: or a manufacturer's choice, and nothing here is a car. Swept.
+BRAKE_BIASES = (0.50, 0.60, 0.70, 0.80)
+
+#: the tyre's own friction against the road, which the simulation already carries as an assumption
+TYRE_MU = 1.0
+
+
+def axle_loads_n(mass_kg: float, grade_pct: float, wheelbase_m: float = WHEELBASE_M,
+                 cog_height_m: float = COG_HEIGHT_M,
+                 front_share: float = FRONT_AXLE_SHARE) -> tuple:
+    """The normal load on each axle, standing on a grade, N: ``(front, rear)``.
+
+    Holding on a slope is a static case with the weight's line through the centre of gravity, so the
+    slope moves load forward by ``m g sin(theta) h / L`` and takes it off the rear by the same amount,
+    on top of the static split. The front share is where the centre of gravity sits between the axles:
+    ``front_share`` is the fraction of the wheelbase behind it, so 0.5 is a central mass.
+    """
+    slope = math.atan(grade_pct / 100.0)
+    weight = mass_kg * G
+    transfer = weight * math.sin(slope) * cog_height_m / wheelbase_m
+    front = weight * math.cos(slope) * front_share + transfer
+    rear = weight * math.cos(slope) * (1.0 - front_share) - transfer
+    return front, rear
+
+
+def axle_brake_rows(grades=(0.0, 10.0, 20.0, 30.0, 40.0), biases=BRAKE_BIASES,
+                    mass_kg: float = 6.0, crr: float = 0.02,
+                    wheelbase_m: float = WHEELBASE_M, cog_height_m: float = COG_HEIGHT_M,
+                    front_share: float = FRONT_AXLE_SHARE, tyre_mu: float = TYRE_MU) -> list:
+    """Which axle runs out of grip first, and the bias that keeps both of them off the limit.
+
+    The brake's total force is the section above's ``m g sin(theta) - crr m g cos(theta)``; a bias
+    splits it front and rear; each axle can only pass what its own normal load and the tyre's friction
+    allow. The utilisation of an axle is its share of the force over its own limit, so the car holds
+    the grade while both are below one, and the axle that reaches one first is the one that decides.
+
+    The control is the ideal bias: the split that puts both axles at the same utilisation. At zero
+    grade it must come out as the static load split, and with the centre of gravity on the ground
+    (``cog_height_m = 0``) it must not move with the grade at all.
+    """
+    rows = []
+    for grade in grades:
+        slope = math.atan(grade / 100.0)
+        f_grade = mass_kg * G * math.sin(slope)
+        f_roll = crr * mass_kg * G * math.cos(slope)
+        f_brake = max(0.0, f_grade - f_roll)
+        front, rear = axle_loads_n(mass_kg, grade, wheelbase_m, cog_height_m, front_share)
+        limit_f = tyre_mu * front
+        limit_r = tyre_mu * rear
+        ideal = limit_f / (limit_f + limit_r) if (limit_f + limit_r) > 0.0 else 0.5
+        for bias in biases:
+            use_f = bias * f_brake / limit_f if limit_f > 0.0 else float("inf")
+            use_r = (1.0 - bias) * f_brake / limit_r if limit_r > 0.0 else float("inf")
+            rows.append({"grade_pct": grade, "bias": bias, "brake_force_n": f_brake,
+                         "front_n": front, "rear_n": rear,
+                         "front_limit_n": limit_f, "rear_limit_n": limit_r,
+                         "use_front": use_f, "use_rear": use_r,
+                         "ideal_bias": ideal,
+                         "first_to_slip": "front" if use_f >= use_r else "rear",
+                         "holds": bool(max(use_f, use_r) <= 1.0)})
+    return rows
+
+
+def axle_brake_markdown(rows) -> str:
+    import textwrap
+    out = ["| grade | bias to the front | front axle load | rear axle load | front at its limit | rear at its limit | first to slip | holds |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |"]
+    for r in rows:
+        out.append("| %.0f%% | %.2f | %.1f N | %.1f N | %.2f | %.2f | %s | %s |" % (
+            r["grade_pct"], r["bias"], r["front_n"], r["rear_n"], r["use_front"], r["use_rear"],
+            r["first_to_slip"], "yes" if r["holds"] else "**no**"))
+    return chr(10).join(out)
+
+
+def grade_limit_pct(bias: float, mass_kg: float = 6.0, crr: float = 0.02,
+                    wheelbase_m: float = WHEELBASE_M, cog_height_m: float = COG_HEIGHT_M,
+                    front_share: float = FRONT_AXLE_SHARE, tyre_mu: float = TYRE_MU,
+                    lo: float = 0.0, hi: float = 200.0) -> float:
+    """The steepest grade this bias can hold before one axle reaches its own limit, per cent."""
+    def holds(g):
+        r = axle_brake_rows((g,), (bias,), mass_kg, crr, wheelbase_m, cog_height_m,
+                            front_share, tyre_mu)[0]
+        return r["holds"]
+    if not holds(lo):
+        return lo
+    if holds(hi):
+        return hi
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if holds(mid):
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+#: how a pad's coefficient falls with temperature, supplied: a fade curve, not a measured pad. Cold
+#: coefficient at 20 C, half of it gone by FADE_HALF_C, and nothing below FADE_FLOOR of the cold value
+FADE_REFERENCE_C = 20.0
+FADE_HALF_C = 400.0
+FADE_FLOOR = 0.30
+
+
+def fade_mu(mu_cold: float, temperature_c: float) -> float:
+    """The pad's coefficient at a temperature: linear fade from the cold value to half of it."""
+    drop = (temperature_c - FADE_REFERENCE_C) / (FADE_HALF_C - FADE_REFERENCE_C)
+    factor = 1.0 - 0.5 * drop
+    return mu_cold * max(FADE_FLOOR, min(1.0, factor))
+
+
+def fade_rows(temperatures=(20.0, 150.0, 250.0, 400.0, 600.0), pad_mus=BRAKE_PAD_MU,
+              grade_pct: float = 40.0, mass_kg: float = 6.0, crr: float = 0.02,
+              wheel_radius_m: float = 0.035, disc_radius_m: float = BRAKE_DISC_RADIUS_M) -> list:
+    """What fade does to the clamp force a brake has to make on one grade.
+
+    The clamp force is the section above's ``T_wheel / (mu r_disc)``, so a pad that loses half its
+    coefficient needs twice the clamp for the same hold - and a brake sized on the cold pad does not
+    have it. The row that matters is the one where the clamp a cold-sized brake can make stops being
+    enough.
+    """
+    slope = math.atan(grade_pct / 100.0)
+    f_grade = mass_kg * G * math.sin(slope)
+    f_roll = crr * mass_kg * G * math.cos(slope)
+    f_brake = max(0.0, f_grade - f_roll)
+    t_disc = f_brake * wheel_radius_m
+    rows = []
+    for t_c in temperatures:
+        for mu_cold in pad_mus:
+            mu = fade_mu(mu_cold, t_c)
+            rows.append({"temperature_c": t_c, "mu_cold": mu_cold, "mu_hot": mu,
+                         "clamp_force_n": t_disc / (mu * disc_radius_m),
+                         "clamp_vs_cold": fade_mu(mu_cold, FADE_REFERENCE_C) / mu})
+    return rows
+
+
+def fade_markdown(rows) -> str:
+    import textwrap
+    out = ["| pad temperature | cold coefficient | coefficient there | clamp force for the same hold | against the cold clamp |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f C | %.2f | %.3f | %.0f N | %.2fx |" % (
+            r["temperature_c"], r["mu_cold"], r["mu_hot"], r["clamp_force_n"], r["clamp_vs_cold"]))
+    return chr(10).join(out)
 
 
 #: how fast a brake lets go, s: the clamp's first-order release, and a dead time in front of it. No
