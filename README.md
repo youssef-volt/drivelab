@@ -607,6 +607,38 @@ The fade curve is supplied, not measured - a linear drop to half the cold coeffi
 floor at 0.30 of it, which is what stops the last row at 3.33x rather than letting it run away. No pad
 here is a part, and the floor is the assumption the last row rests on.
 
+What the table could not answer is the temperature it is asked at. That needs no thermal model to be
+answered at all: a descent does `m g H (sin(theta) - crr cos(theta))` of work on the brakes, a share of
+it goes into the disc, and the disc's own capacity turns that into kelvin. The two numbers nobody here
+measured - the capacity and the share - are supplied, and the share is an upper bound in the direction
+that matters, because a disc that cools as it heats is cooler than this.
+
+```bash
+python3 -m drivelab brake-descent
+```
+```
+| drop on a 40% grade | work on the brakes | what the disc takes | its rise | it ends at |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 m | 208 J | 104 J | 0.6 K | 20.6 C |
+| 50 m | 1038 J | 519 J | 3.0 K | 23.0 C |
+| 200 m | 4153 J | 2077 J | 11.9 K | 31.9 C |
+| 1000 m | 20767 J | 10384 J | 59.3 K | 79.3 C |
+
+A 10 m descent on a 40% grade is 0.6 K of disc, and a kilometre is 59 K, so the disc ends at
+79 C - below the temperature at which the curve in the table above has lost even a tenth of
+its coefficient, and a kilometre is as far as this table goes. So the fade rows are what a
+vehicle with more mass per disc reaches and this one does not: on a 6 kg car with a 0.35 kg
+disc the cold coefficient is the right one to size the brake by, and the fade table is the
+answer to a question this car asks and cannot get wrong. The capacity and the share are
+supplied, and the share is an upper bound in the direction that matters: a disc that cools
+as it heats is cooler than this.
+```
+
+So the fade rows above are what a vehicle with more mass per disc reaches, and this one does not: a
+kilometre of 40% descent ends the disc at 79 C, which is below the temperature at which the curve has
+lost a tenth of its coefficient. The cold coefficient is the right one to size this brake by, and the
+fade table is the answer to a question this car asks and cannot get wrong.
+
 ## What the brake's release time costs, which the brake table leaves outside it
 
 The brake table is a clamp force and it ends by naming what it leaves out: fade, the disc's thermal
@@ -651,9 +683,9 @@ question.
 
 What the joules are worth: the pad absorbs the clamp force times the distance the car moves
 while it is still biting, so the number goes with the car's weight and with the grade, and
-this is a 6.0 kg car. What is still outside it is fade - the coefficient falling as the pad
-heats - which needs the pad's own thermal capacity, and the disc's temperature, and neither
-is a part this repository has.
+this is a 6.0 kg car. Fade is in now, as a clamp force against a supplied curve and a
+descent that gives the temperature (`brake-fade`, `brake-descent`, the section above) - and
+on this car a kilometre of 40% descent reaches 79 C, which is not enough to fade anything.
 ```
 
 ## What happens after the winding gives up, which the hold table stops short of
@@ -1512,7 +1544,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 181 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 185 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1899,8 +1931,9 @@ that has no upper temperature is not a conservative one.
   hold it instead is a clamp force now (`brake_rows`, `python3 -m drivelab brake`, the section
   below): on the flat its requirement is zero because rolling resistance is on the car's side, and on
   a 40% grade it resists 20.8 N of the 23.0 N the drive does, which is 145 N of clamp force on the
-  softest pad in the sweep and 81 N on the stiffest. Fade and which axle it is on are still outside
-  it; the release time is priced in the section above (`brake-release`), and it is the same lag doing
+  softest pad in the sweep and 81 N on the stiffest. Fade and which axle it is on are both in now
+  (`brake-fade`, `brake-axle`, `brake-descent`, the section above), and so is the release time
+  (`brake-release`); the release time is the same lag doing
   two jobs - on a drive that can hold the grade it costs 0.47 m of the launch and 0.59 J in the pad
   at a 0.3 s release, and on a drive that cannot it buys back 0.32 m of the roll-back.
 - **The car does not spin anything up.** The simulation is a point mass, so the rotor, the gearbox

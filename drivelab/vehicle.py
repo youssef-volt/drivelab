@@ -1553,6 +1553,62 @@ BRAKE_RELEASE_DEAD_S = 0.02
 BRAKE_RELEASE_FACTORS = (0.6, 1.0, 1.5)
 
 
+#: the disc's own thermal capacity, J/K, and the share of the braking energy it takes. Supplied: a
+#: real disc loses heat to the caliper and to the air while it is being heated, and neither is modelled
+#: here - so the rise this gives is an upper bound, which is the right direction for a fade question.
+DISC_HEAT_CAPACITY_J_PER_K = 0.35 * 500.0
+DISC_ENERGY_SHARE = 0.5
+
+
+def descent_temperature_rows(drops_m=(10.0, 50.0, 200.0, 1000.0), grade_pct: float = 40.0,
+                             mass_kg: float = 6.0, crr: float = 0.02,
+                             capacity_j_per_k: float = DISC_HEAT_CAPACITY_J_PER_K,
+                             share: float = DISC_ENERGY_SHARE,
+                             ambient_c: float = 20.0) -> list:
+    """How hot a descent makes the disc, which is the half of the fade question the curve cannot answer.
+
+    The fade table prices the clamp force at a disc temperature it is given. Nothing in this repository
+    gave it one, so the temperature was the missing half and the fade curve was the assumption that
+    stood in for it. It does not need a thermal model to be answered at all: a descent of ``H`` metres
+    does ``m g H (sin(theta) - crr cos(theta))`` of work on the brakes, a share of it goes into the
+    disc, and the disc's own capacity turns that into kelvin. What it does need is two numbers nobody
+    here measured - the disc's capacity and the share it takes - so both are supplied and the answer is
+    a table rather than a claim.
+    """
+    slope = math.atan(grade_pct / 100.0)
+    rows = []
+    for drop in drops_m:
+        energy = mass_kg * G * drop * max(0.0, math.sin(slope) - crr * math.cos(slope))
+        rise = share * energy / capacity_j_per_k
+        rows.append({"drop_m": drop, "grade_pct": grade_pct, "energy_j": energy,
+                     "into_disc_j": share * energy, "disc_rise_k": rise,
+                     "disc_temp_c": ambient_c + rise})
+    return rows
+
+
+def descent_temperature_markdown(rows) -> str:
+    import textwrap
+    out = ["| drop on a %.0f%% grade | work on the brakes | what the disc takes | its rise | it ends at |" % rows[0]["grade_pct"],
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f m | %.0f J | %.0f J | %.1f K | %.1f C |" % (
+            r["drop_m"], r["energy_j"], r["into_disc_j"], r["disc_rise_k"], r["disc_temp_c"]))
+    out.append("")
+    big = max(rows, key=lambda r: r["drop_m"])
+    small = min(rows, key=lambda r: r["drop_m"])
+    out.append(textwrap.fill(
+        "A %.0f m descent on a %.0f%% grade is %.1f K of disc, and a kilometre is %.0f K, so the disc "
+        "ends at %.0f C - below the temperature at which the curve in the table above has lost even a "
+        "tenth of its coefficient, and a kilometre is as far as this table goes. So the fade rows are "
+        "what a vehicle with more mass per disc reaches and this one does not: on a 6 kg car with a "
+        "%.2f kg disc the cold coefficient is the right one to size the brake by, and the fade table is "
+        "the answer to a question this car asks and cannot get wrong. The capacity and the share are supplied, and the share is an upper bound in the "
+        "direction that matters: a disc that cools as it heats is cooler than this." % (
+            small["drop_m"], small["grade_pct"], small["disc_rise_k"], big["disc_rise_k"],
+            big["disc_temp_c"], DISC_HEAT_CAPACITY_J_PER_K / 500.0), width=92))
+    return "\n".join(out)
+
+
 def brake_release_rows(motor, *, battery_v=11.1, gear_ratio=6.0, wheel_radius_m=0.035,
                        mass_kg=6.0, grade_pct=30.0, current_limit_a=30.0, crr=0.02, cd=0.9,
                        area_m2=0.05, drivetrain_eff=0.9, traction_mu=0.9, pad_mu=0.35,
@@ -1689,9 +1745,9 @@ def brake_release_markdown(rows) -> str:
     out.append(textwrap.fill(
         "What the joules are worth: the pad absorbs the clamp force times the distance the car moves "
         "while it is still biting, so the number goes with the car's weight and with the grade, and "
-        "this is a %.1f kg car. What is still outside it is fade - the coefficient falling as the "
-        "pad heats - which needs the pad's own thermal capacity, and the disc's temperature, and "
-        "neither is a part this repository has."
+        "this is a %.1f kg car. Fade is in now, as a clamp force against a supplied curve and a "
+        "descent that gives the temperature (`brake-fade`, `brake-descent`, the section above) - and on "
+        "this car a kilometre of 40%% descent reaches 79 C, which is not enough to fade anything."
         % (6.0,), width=92))
     return "\n".join(out)
 

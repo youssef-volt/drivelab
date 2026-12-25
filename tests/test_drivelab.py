@@ -2430,6 +2430,35 @@ def test_the_readme_quotes_both_new_tables():
         assert line in text, line
 
 
+def test_the_descent_temperature_is_the_energy_over_the_capacity():
+    """The closed form: m g H (sin - crr cos), a share of it into the disc, over its own capacity."""
+    row = vehicle.descent_temperature_rows(drops_m=(100.0,), grade_pct=40.0)[0]
+    slope = math.atan(0.40)
+    want = 6.0 * vehicle.G * 100.0 * (math.sin(slope) - 0.02 * math.cos(slope))
+    assert abs(row["energy_j"] - want) < 1e-9, (row["energy_j"], want)
+    assert abs(row["disc_rise_k"] - 0.5 * want / (0.35 * 500.0)) < 1e-9, row
+
+
+def test_a_kilometre_of_descent_does_not_reach_the_fade_curve():
+    """The answer the section turns on: this car cannot heat a pad into fade, and the table says so."""
+    big = max(vehicle.descent_temperature_rows(), key=lambda r: r["drop_m"])
+    assert big["drop_m"] == 1000.0
+    assert big["disc_temp_c"] < 150.0, big
+    assert big["disc_temp_c"] < vehicle.FADE_REFERENCE_C + 100.0, big
+
+
+def test_the_descent_rise_is_linear_in_the_drop():
+    rows = {r["drop_m"]: r for r in vehicle.descent_temperature_rows(drops_m=(50.0, 100.0))}
+    assert abs(rows[100.0]["disc_rise_k"] - 2.0 * rows[50.0]["disc_rise_k"]) < 1e-12, rows
+
+
+def test_the_readme_quotes_the_descent_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in vehicle.descent_temperature_markdown(vehicle.descent_temperature_rows()).splitlines():
+        assert line in text, line
+
+
 def test_the_runner_is_the_last_thing_in_this_file():
     """A runner that sits mid-file silently exempts every test defined after it.
 

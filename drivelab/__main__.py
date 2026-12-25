@@ -487,6 +487,18 @@ def cmd_brake_axle(args):
     return rows
 
 
+def cmd_brake_descent(args):
+    """How hot a descent makes the disc, which the fade table needs and never had."""
+    rows = vehicle.descent_temperature_rows(drops_m=tuple(args.drop), grade_pct=args.grade,
+                                            mass_kg=args.mass, capacity_j_per_k=args.capacity,
+                                            share=args.share)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+        return rows
+    print(vehicle.descent_temperature_markdown(rows))
+    return rows
+
+
 def cmd_brake_fade(args):
     """What a pad that fades costs in clamp force, which the brake table does not have."""
     rows = vehicle.fade_rows(temperatures=tuple(args.temperature), pad_mus=tuple(args.mu),
@@ -864,6 +876,15 @@ def build_parser():
     bf.add_argument("--disc", type=float, default=vehicle.BRAKE_DISC_RADIUS_M)
     bf.add_argument("--json", action="store_true")
     bf.set_defaults(func=cmd_brake_fade)
+    bd = sub.add_parser("brake-descent",
+                        help="how hot a descent makes the disc, which is what fade needs")
+    bd.add_argument("--drop", type=float, nargs="+", default=[10.0, 50.0, 200.0, 1000.0])
+    bd.add_argument("--grade", type=float, default=40.0)
+    bd.add_argument("--mass", type=float, default=6.0)
+    bd.add_argument("--capacity", type=float, default=vehicle.DISC_HEAT_CAPACITY_J_PER_K)
+    bd.add_argument("--share", type=float, default=vehicle.DISC_ENERGY_SHARE)
+    bd.add_argument("--json", action="store_true")
+    bd.set_defaults(func=cmd_brake_descent)
 
     hd = sub.add_parser("hold", help="what it takes to hold the car still on a grade")
     hd.add_argument("--fit", default="results/fit_results.json")
