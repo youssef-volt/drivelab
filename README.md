@@ -15,7 +15,7 @@
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20%C2%B7%20matplotlib-0b7285?style=flat-square">
   <img alt="bench data" src="https://img.shields.io/badge/bench%20data-FPV--DB%20%C2%B7%20CC%20BY%204.0-1f6f43?style=flat-square">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
-  <img alt="code licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-6b7280?style=flat-square">
+  <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
 </p>
 
 **Fit a motor model to real bench data, then size a car around the motor, with the fit's own error printed next to every number.**
