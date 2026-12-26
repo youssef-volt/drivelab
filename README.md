@@ -2286,6 +2286,7 @@ drivelab/gearing.py         which gear ratios reach a target speed, and the fast
 drivelab/pick.py            which fitted motors reach a target at a given ratio, ranked by their fit
 drivelab/vehicle.py         point-mass vehicle simulation
 drivelab/report.py          report generation, held-out predictions
+drivelab/jsonout.py         JSON written at the twelve significant digits a second machine reproduces
 drivelab/__main__.py        CLI: fit, sim, launch, v0, hold, hold-sag, gear, pick, thermal, sensitivity, audit
 tests/test_drivelab.py      runs without pytest
 tools/make_figures.py       rebuilds every README figure from the result files
