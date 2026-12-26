@@ -1,14 +1,17 @@
 {
  "motor": "T-Motor IT'S 2306.5",
  "result": {
-  "simulated_top_speed_mps": 10.508043969497571,
-  "simulated_top_speed_kmh": 37.82895829019126,
-  "peak_speed_kmh": 37.82895829019126,
+  "simulated_top_speed_mps": 10.5080439695,
+  "simulated_top_speed_kmh": 37.8289582902,
+  "peak_speed_kmh": 37.8289582902,
   "stalled": false,
-  "simulated_0_to_target_s": 1.341999999999963,
+  "simulated_0_to_target_s": 1.342,
   "target_speed_mps": 10.0,
-  "current_at_top_speed_a": 3.6402973673351737,
-  "traction_limited_at_start": false,
+  "current_at_top_speed_a": 3.64029736734,
+  "traction_limited_at_start": true,
+  "traction_limited_time_s": 1.16,
+  "traction_release_speed_mps": 9.210068529,
+  "traction_release_speed_kmh": 33.16,
   "effective_mass_kg": 1.2,
   "inertia_mass_kg": 0.0,
   "trace": [
@@ -3616,6 +3619,7 @@
   "assumptions": {
    "battery_v": 11.1,
    "pack_resistance_ohm": 0.0,
+   "v0_v": 0.0,
    "gear_ratio": 6.0,
    "wheel_radius_m": 0.035,
    "mass_kg": 1.2,

@@ -52,6 +52,7 @@ jobs:
       - name: regenerate every committed result, figure and page
         run: |
           python3 -m drivelab fit --data motors.json --out results
+          python3 -m drivelab sim --fit results/fit_results.json --battery 11.1 --gear 6 --wheel 0.035 --mass 1.2 --current 30 --target 10
           python3 -m drivelab spread-shape --fit results/fit_results.json --json > results/spread_shape.json
           python3 -m drivelab sim --thermal --current 30 --grade 30 --mass 6 --t-end 120
           python3 tools/grade_sweep.py
