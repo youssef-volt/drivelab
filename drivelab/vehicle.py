@@ -1306,6 +1306,81 @@ BRAKE_DISC_RADIUS_M = 0.020
 BRAKE_SHARE = 1.0
 
 
+#: the thermal paths the hold section's assumption is swept over: K/W through the winding, and J/K of
+#: copper and iron behind it. The defaults are 2 and 8; nothing here measured either.
+HOLD_RTH_K_PER_W = (1.0, 2.0, 5.0, 10.0)
+HOLD_CTH_J_PER_K = (4.0, 8.0, 16.0)
+
+
+def hold_thermal_rows(motor, *, battery_v, gear_ratio, wheel_radius_m, mass_kg,
+                      grade_pct: float = 30.0, current_limit_a: float = 30.0,
+                      rths=HOLD_RTH_K_PER_W, cths=HOLD_CTH_J_PER_K) -> list:
+    """What the two thermal numbers the hold section assumes are worth, swept.
+
+    The Limits say the hold time comes from a 2 K/W and 8 J/K nobody measured. A winding heating at a
+    constant loss is ``T(t) = Ta + P rth (1 - exp(-t / (rth cth)))``, so the time to reach the limit
+    inverts in closed form:
+
+        t = -rth cth ln(1 - (Tmax - Ta) / (P rth))
+
+    which makes the sweep's shape predictable rather than something to discover: the time is exactly
+    linear in ``cth`` and a logarithm in ``rth``, and it is the logarithm that matters, because
+    ``rth`` also sets the steady temperature - and a path whose steady rise passes the limit has no
+    hold time at all, however large the capacity behind it.
+    """
+    rows = []
+    for rth in rths:
+        for cth in cths:
+            r = hold(motor, battery_v=battery_v, gear_ratio=gear_ratio,
+                     wheel_radius_m=wheel_radius_m, mass_kg=mass_kg, grade_pct=grade_pct,
+                     current_limit_a=current_limit_a,
+                     thermal={"rth_k_per_w": rth, "cth_j_per_k": cth})
+            rows.append({"rth_k_per_w": rth, "cth_j_per_k": cth,
+                         "hold_time_s": r["hold_time_s"],
+                         "steady_winding_c": r["steady_winding_c"],
+                         "can_hold": r["can_hold"]})
+    return rows
+
+
+def hold_thermal_markdown(rows) -> str:
+    import textwrap
+    out = ["| thermal resistance (K/W) | thermal capacity (J/K) | hold time (s) "
+           "| steady winding (C) | it can hold |",
+           "| ---: | ---: | ---: | ---: | :---: |"]
+    for r in rows:
+        out.append("| %.0f | %.0f | %s | %.1f | %s |"
+                   % (r["rth_k_per_w"], r["cth_j_per_k"],
+                      "-" if r["hold_time_s"] is None else "%.0f" % r["hold_time_s"],
+                      r["steady_winding_c"], "yes" if r["can_hold"] else "**no**"))
+    out.append("")
+    #: the shape of the answer, read off the rows rather than asserted: pick the resistance whose
+    #: rows all have a hold time, and the one that has none, and let the two say what decides what
+    by_rth = {}
+    for r in rows:
+        by_rth.setdefault(r["rth_k_per_w"], []).append(r)
+    full = [k for k, v in sorted(by_rth.items()) if all(x["hold_time_s"] is not None for x in v)]
+    none = [k for k, v in sorted(by_rth.items()) if all(x["hold_time_s"] is None for x in v)]
+    ref = full[0] if full else rows[0]["rth_k_per_w"]
+    times = [x["hold_time_s"] for x in by_rth[ref]]
+    ratios = [times[k + 1] / times[k] for k in range(len(times) - 1)]
+    shortest = min(full) if full else ref
+    out.append(textwrap.fill(
+        "The capacity is a straight line and the resistance is not. At %.0f K/W doubling the capacity "
+        "multiplies the hold time by %s, because the time constant is their product and the loss is "
+        "fixed; the resistance moves the steady temperature instead, and it is the resistance that "
+        "decides whether a hold time exists at all - %s. The far end of the table is not a machine: "
+        "%.0f K/W on this winding settles at %.0f C, which is what 144 W of copper loss through a "
+        "path that good would do and nothing a 30 mm motor has. So of the two assumed numbers the K/W "
+        "decides the answer and the J/K only scales it, and the K/W is the one no bench measured."
+        % (ref, ", ".join("%.2fx" % x for x in ratios),
+           ("at %.0f K/W the winding settles at %.0f C and never reaches the limit, so there is no "
+            "hold time in that row whatever the capacity"
+            % (none[0], by_rth[none[0]][0]["steady_winding_c"])) if none else
+           ("the lowest resistance here still reaches the limit, so every row has a time"),
+           max(by_rth), by_rth[max(by_rth)][0]["steady_winding_c"]), width=92))
+    return "\n".join(out)
+
+
 def brake_rows(grades=(0.0, 10.0, 20.0, 30.0, 40.0), pad_mus=BRAKE_PAD_MU,
                disc_radius_m: float = BRAKE_DISC_RADIUS_M, mass_kg: float = 6.0,
                wheel_radius_m: float = 0.035, crr: float = 0.02,

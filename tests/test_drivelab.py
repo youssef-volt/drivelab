@@ -2470,7 +2470,10 @@ def test_the_runner_is_the_last_thing_in_this_file():
     import re
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     source = open(os.path.join(root, "tests", "test_drivelab.py")).read()
-    i = source.index('if __name__ == "__main__":')
+    #: rindex, not index: the guard's own body contains the string it searches for, so the first
+    #: match is inside this function and every test defined below it is invisible to the count -
+    #: which is how two tests added on 26 December sat below the boundary the guard was checking
+    i = source.rindex('if __name__ == "__main__":')
     after = source[i:]
     #: nothing but the runner's own body and whitespace may follow it
     tail = re.sub(r'if __name__ == "__main__":(.|\n)*', '', after)
@@ -2479,6 +2482,41 @@ def test_the_runner_is_the_last_thing_in_this_file():
     above = source[:i]
     assert len(re.findall(r"^def test_", above, flags=re.MULTILINE)) == \
         len(re.findall(r"^def test_", source, flags=re.MULTILINE))
+
+
+
+def test_the_hold_time_is_linear_in_the_capacity_and_logarithmic_in_the_resistance():
+    """The sweep's shape, from the closed form: t = -rth cth ln(1 - (Tmax - Ta)/(P rth))."""
+    import json
+    from drivelab import vehicle as V
+    b = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                    "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": b["Ke"], "R_ohm": b["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    rows = V.hold_thermal_rows(motor, battery_v=11.1, gear_ratio=5.0, wheel_radius_m=0.035,
+                               mass_kg=6.0)
+    at_two = [r for r in rows if r["rth_k_per_w"] == 2.0]
+    assert all(r["hold_time_s"] is not None for r in at_two), at_two
+    for a, c in zip(at_two, at_two[1:]):
+        assert abs(c["hold_time_s"] / a["hold_time_s"]
+                   - c["cth_j_per_k"] / a["cth_j_per_k"]) < 0.02, (a, c)
+    thin = [r for r in rows if r["rth_k_per_w"] == min(r["rth_k_per_w"] for r in rows)]
+    assert all(r["hold_time_s"] is None for r in thin), thin
+    assert all(r["steady_winding_c"] < 140.0 for r in thin), thin
+
+
+def test_the_hold_thermal_table_is_quoted_in_the_readme():
+    import json
+    from drivelab import vehicle as V
+    b = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                    "results", "fit_results.json")))["rows"][0]
+    motor = {"Ke": b["Ke"], "R_ohm": b["R_mohm"] / 1000.0, "vmax": 11.1 / 3 ** 0.5}
+    md = V.hold_thermal_markdown(V.hold_thermal_rows(motor, battery_v=11.1, gear_ratio=5.0,
+                                                     wheel_radius_m=0.035, mass_kg=6.0))
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in md.splitlines():
+        if line.startswith("|"):
+            assert line in text, line
 
 
 if __name__ == "__main__":

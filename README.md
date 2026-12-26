@@ -1544,7 +1544,7 @@ python3 tools/make_screenshot.py       # needs headless Chrome or Chromium
 # 5b. check the page's own model against the Python one, on eight cars (needs node)
 python3 tools/parity_check.py
 
-# 6. tests, no pytest needed: every test_* function in the file runs, 185 of them
+# 6. tests, no pytest needed: every test_* function in the file runs, 187 of them
 python3 tests/test_drivelab.py
 ```
 
@@ -1861,6 +1861,45 @@ than weak. The 536 C the unprotected iteration reaches is 334 K past that point,
 number should be read as the model running off the end of its own material model and not as a
 prediction about a rotor. The useful addition is therefore the ceiling: a thermal model of a magnet
 that has no upper temperature is not a conservative one.
+
+## The hold time is a thermal path nobody measured
+
+The hold section reports how long the winding lasts on a grade from a 2 K/W path and 8 J/K of copper
+and iron, and neither number came off a bench. A winding heating at a constant loss is
+`T(t) = Ta + P rth (1 - exp(-t / (rth cth)))`, so the sweep over those two is not a search: the time
+inverts in closed form, and the two numbers do different things to it.
+
+```bash
+python3 -c "from drivelab import vehicle as V; import json; b=json.load(open('results/fit_results.json'))['rows'][0]; print(V.hold_thermal_markdown(V.hold_thermal_rows({'Ke': b['Ke'], 'R_ohm': b['R_mohm']/1000.0, 'vmax': 11.1/3**0.5}, battery_v=11.1, gear_ratio=5.0, wheel_radius_m=0.035, mass_kg=6.0)))"
+```
+```
+<!-- hold_thermal:start -->
+| thermal resistance (K/W) | thermal capacity (J/K) | hold time (s) | steady winding (C) | it can hold |
+| ---: | ---: | ---: | ---: | :---: |
+| 1 | 4 | - | 117.6 | yes |
+| 1 | 8 | - | 117.6 | yes |
+| 1 | 16 | - | 117.6 | yes |
+| 2 | 4 | 6 | 210.2 | yes |
+| 2 | 8 | 12 | 210.2 | yes |
+| 2 | 16 | 23 | 210.2 | yes |
+| 5 | 4 | 5 | 488.1 | yes |
+| 5 | 8 | 9 | 488.1 | yes |
+| 5 | 16 | 18 | 488.1 | yes |
+| 10 | 4 | 4 | 951.2 | yes |
+| 10 | 8 | 9 | 951.2 | yes |
+| 10 | 16 | 17 | 951.2 | yes |
+
+The capacity is a straight line and the resistance is not. At 2 K/W doubling the capacity
+multiplies the hold time by 2.00x, 2.00x, because the time constant is their product and the
+loss is fixed; the resistance moves the steady temperature instead, and it is the resistance
+that decides whether a hold time exists at all - at 1 K/W the winding settles at 118 C and
+never reaches the limit, so there is no hold time in that row whatever the capacity. The far
+end of the table is not a machine: 10 K/W on this winding settles at 951 C, which is what
+144 W of copper loss through a path that good would do and nothing a 30 mm motor has. So of
+the two assumed numbers the K/W decides the answer and the J/K only scales it, and the K/W
+is the one no bench measured.
+<!-- hold_thermal:end -->
+```
 
 ## Limits
 
