@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from . import pick
 from .pick import SHORT_BAR
-from . import audit, data, fit, gearing, report, sensitivity, thermal, vehicle
+from . import audit, data, fit, gearing, jsonout, report, sensitivity, thermal, vehicle
 
 
 #: the report records the dataset's content hash, because its generation date does not tell a
@@ -64,7 +64,7 @@ def cmd_fit(args):
     summ = report.summary(rows, audit)
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "fit_results.json"), "w") as fh:
-        json.dump({"summary": summ, "audit": audit, "rows": rows}, fh, indent=1)
+        jsonout.dump({"summary": summ, "audit": audit, "rows": rows}, fh, indent=1)
     doc = data.load_motors(args.data)
     digest = data_sha256(args.data)
     previous = check_data(digest, args.out, args.accept_new_data)
@@ -101,8 +101,8 @@ def cmd_fit(args):
     ax[1].set_title(f"{len(rows)} motors, median {summ['median_err_speed_pct']:.1f}%")
     fig.tight_layout()
     fig.savefig(os.path.join(args.out, "fit_plot.png"), dpi=130)
-    print(json.dumps(summ, indent=1))
-    print("audit:", json.dumps({k: v for k, v in audit.items() if k != "excluded"}))
+    print(jsonout.dumps(summ, indent=1))
+    print("audit:", jsonout.dumps({k: v for k, v in audit.items() if k != "excluded"}))
     for e in audit["excluded"][:5]:
         print("excluded:", e)
     print("best:", best["motor"], "kv", best["kv_label"], "err", round(best["err_speed_pct"], 1))
@@ -120,7 +120,7 @@ def cmd_magnet(args):
         wheel_radius_m=args.wheel, mass_kg=args.mass, current_limit_a=args.current,
         target_speed_mps=args.target, t_end=30.0)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return
     print(vehicle.magnet_markdown(rep))
 
@@ -136,7 +136,7 @@ def cmd_rotor_node(args):
         current_limit_a=args.current, target_speed_mps=args.target, mass_kg=6.0, grade_pct=0.0,
         t_end=180.0, foldback=True)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return
     print("the run's winding peak was %.1f C" % rep["winding_peak_c"])
     print(vehicle.rotor_node_markdown(rep))
@@ -153,7 +153,7 @@ def cmd_magnet_coupled(args):
         motor, battery_v=args.battery, gear_ratio=args.gear, wheel_radius_m=args.wheel,
         current_limit_a=args.current, target_speed_mps=args.target)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return
     print("held by the protection (6 kg, flat, foldback on)")
     print(vehicle.magnet_coupled_markdown(rep["steady"]))
@@ -173,7 +173,7 @@ def cmd_hold_sag(args):
                            wheel_radius_m=args.wheel, mass_kg=args.mass,
                            grade_pct=args.grade, current_limit_a=args.current)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.hold_sag_markdown(rep))
     return rep
@@ -191,7 +191,7 @@ def cmd_spread(args):
     rep = vehicle.spread(motor, n=args.units, seed=args.seed, r_pct=args.r_tol,
                          ke_pct=args.ke_tol, **car)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.spread_markdown(rep))
     return rep
@@ -209,7 +209,7 @@ def cmd_spread_shape(args):
     rep = vehicle.spread_shape_table(motor, n=args.units, seed=args.seed, r_pct=args.r_tol,
                                      ke_pct=args.ke_tol, **car)
     if args.json:
-        print(json.dumps({"rows": rep}, indent=1))
+        print(jsonout.dumps({"rows": rep}, indent=1))
         return rep
     print(vehicle.spread_shape_markdown(rep))
     return rep
@@ -228,7 +228,7 @@ def cmd_esc_loss(args):
         rep = vehicle.switching_duty_table(i_mean_a=args.current, f_switch_hz=args.switch_hz_edges,
                                            t_switch_s=args.switch_s, v_bus=args.battery)
         if args.json:
-            print(json.dumps(rep, indent=1))
+            print(jsonout.dumps(rep, indent=1))
             return rep
         print(vehicle.switching_duty_markdown(rep))
         return rep
@@ -243,13 +243,13 @@ def cmd_esc_loss(args):
                                             if args.esc_dead_time else None),
                                  **car)
         if args.json:
-            print(json.dumps(rep, indent=1))
+            print(jsonout.dumps(rep, indent=1))
             return rep
         print(vehicle.esc_models_markdown(rep))
         return rep
     rep = vehicle.esc_loss(motor, efficiencies=tuple(args.efficiencies), **car)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.esc_loss_markdown(rep))
     return rep
@@ -265,7 +265,7 @@ def cmd_qrr(args):
                                     f_switch_hz=args.switch_hz_edges, t_switch_s=args.switch_s,
                                     v_bus=args.battery)
     if args.json:
-        print(json.dumps({"table": rep, "currents": cur}, indent=1))
+        print(jsonout.dumps({"table": rep, "currents": cur}, indent=1))
         return rep
     print(vehicle.qrr_markdown(rep, cur))
     return rep
@@ -284,7 +284,7 @@ def cmd_coss(args):
                                      buses=tuple(args.buses), f_switch_hz=args.switch_hz_edges,
                                      i_mean_a=2.5, t_switch_s=args.switch_s)
     if args.json:
-        print(json.dumps({"table": rep, "currents": cur, "buses": vol}, indent=1))
+        print(jsonout.dumps({"table": rep, "currents": cur, "buses": vol}, indent=1))
         return rep
     print(vehicle.coss_markdown(rep, cur, vol))
     return rep
@@ -295,7 +295,7 @@ def cmd_rollback(args):
     rows = vehicle.rollback_rows(grades=tuple(args.grade), mass_kg=args.mass, crr=args.crr,
                                  speeds=tuple(args.speed))
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.rollback_markdown(rows))
     return rows
@@ -307,7 +307,7 @@ def cmd_dcm(args):
                             inductance_h=args.inductance, f_switch_hz=args.switch_hz,
                             half_h=args.half_inductance, car_current_a=args.current)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.dcm_markdown(rep))
     return rep
@@ -320,7 +320,7 @@ def cmd_ripple(args):
                                       f_switch_hz=args.switch_hz,
                                       currents=tuple(args.current), duties=tuple(args.duty))
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.copper_ripple_markdown(rows))
     return rows
@@ -333,7 +333,7 @@ def cmd_esc_duty(args):
                                    t_switch_s=args.switch_s, rds_on_ohm=args.esc_rdson,
                                    diode_v=args.esc_diode_v)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.drive_duty_markdown(rep))
     return rep
@@ -345,7 +345,7 @@ def cmd_v0(args):
         rows = json.load(fh)["rows"]
     rep = vehicle.v0_effect(rows, limit=args.show)
     if args.json:
-        print(json.dumps({k: v for k, v in rep.items() if k != "all_rows"}, indent=1))
+        print(jsonout.dumps({k: v for k, v in rep.items() if k != "all_rows"}, indent=1))
         return rep
     print(textwrap.fill(
         "The fit returns three numbers per motor - R, Ke and a fixed voltage offset V0 - and the "
@@ -378,7 +378,7 @@ def cmd_launch(args):
                          current_limit_a=args.current, target_speed_mps=args.target,
                          mus=tuple(args.mus))
     if args.json:
-        print(json.dumps(out, indent=2))
+        print(jsonout.dumps(out, indent=2))
         return out
     print(textwrap.fill(
         "%s, %.2f kg car, %.1f:1 gear, %.0f mm wheel, %.1f V battery, %.0f A limit."
@@ -401,7 +401,7 @@ def cmd_thermal_chain(args):
     """Where the thermal capacity sits, at a fixed total resistance and capacity."""
     rep = thermal.chain_sweep(args.r_mohm / 1000.0, args.current)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(thermal.chain_markdown(rep))
     print("")
@@ -436,7 +436,7 @@ def cmd_hold(args):
                         thermal={"rth_k_per_w": args.rth, "cth_j_per_k": args.cth})
            for g in args.grades]
     if args.json:
-        print(json.dumps(out, indent=1))
+        print(jsonout.dumps(out, indent=1))
         return out
     print(vehicle.hold_markdown(out))
     return out
@@ -448,7 +448,7 @@ def cmd_brake(args):
                               disc_radius_m=args.disc, mass_kg=args.mass,
                               wheel_radius_m=args.wheel)
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.brake_markdown(rows))
     return rows
@@ -468,7 +468,7 @@ def cmd_brake_release(args):
                                      pad_mu=args.mu, taus=tuple(args.tau), dead_s=args.dead,
                                      factors=tuple(args.factor))
     if args.json:
-        print(json.dumps(out, indent=1))
+        print(jsonout.dumps(out, indent=1))
         return out
     print(vehicle.brake_release_markdown(out))
     return out
@@ -481,7 +481,7 @@ def cmd_brake_axle(args):
                                    cog_height_m=args.cog, front_share=args.front,
                                    tyre_mu=args.tyre_mu)
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.axle_brake_markdown(rows))
     return rows
@@ -493,7 +493,7 @@ def cmd_brake_descent(args):
                                             mass_kg=args.mass, capacity_j_per_k=args.capacity,
                                             share=args.share)
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.descent_temperature_markdown(rows))
     return rows
@@ -505,7 +505,7 @@ def cmd_brake_fade(args):
                              grade_pct=args.grade, mass_kg=args.mass, wheel_radius_m=args.wheel,
                              disc_radius_m=args.disc)
     if args.json:
-        print(json.dumps(rows, indent=1))
+        print(jsonout.dumps(rows, indent=1))
         return rows
     print(vehicle.fade_markdown(rows))
     return rows
@@ -526,7 +526,7 @@ def cmd_assumptions(args):
             "drivetrain_eff": 0.9, "traction_mu": 0.9}
     rep = vehicle.assumption_sweep(motor, base, factors=(-args.factor, args.factor))
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.assumption_markdown(rep))
     print("")
@@ -551,7 +551,7 @@ def cmd_inertia(args):
     rep = vehicle.inertia_sweep(motor, base, wheel_inertia_kgm2=args.wheel_inertia,
                                 driven_wheels=args.driven_wheels)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.inertia_markdown(rep))
     return rep
@@ -574,7 +574,7 @@ def cmd_sensitivity(args):
     except ValueError as e:
         raise SystemExit(f"cannot run sensitivity: {e}") from None
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(sensitivity.to_markdown(rep))
     return rep
@@ -585,7 +585,7 @@ def cmd_audit(args):
     with open(args.fit) as fh:
         rows = json.load(fh)["rows"]
     if args.json:
-        print(json.dumps({"groups": audit.table(rows), "funnel": audit.funnel(rows),
+        print(jsonout.dumps({"groups": audit.table(rows), "funnel": audit.funnel(rows),
                           "evidence": audit.evidence(rows)}, indent=1))
         return None
     print(audit.to_markdown(rows))
@@ -617,7 +617,7 @@ def cmd_gear(args):
         print(gearing.to_markdown(rep, row["motor"], verdict=verdict))
         print("")
     if args.json:
-        print(json.dumps(reps, indent=1))
+        print(jsonout.dumps(reps, indent=1))
     return reps
 
 
@@ -630,7 +630,7 @@ def cmd_pick(args):
            if v is not None}
     rep = pick.pick(rows, args.target, args.gear, **car)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(pick.to_markdown(rep, show=args.show))
     return rep
@@ -659,7 +659,7 @@ def cmd_sim(args):
     os.makedirs(args.out, exist_ok=True)
     sim_name = "thermal_sim.json" if therm else "vehicle_sim.json"
     with open(os.path.join(args.out, sim_name), "w") as fh:
-        json.dump({"motor": best["motor"], "result": res}, fh, indent=1)
+        jsonout.dump({"motor": best["motor"], "result": res}, fh, indent=1)
     tr = res["trace"]
     # the speed plot belongs to the plain vehicle run. A thermal run is a different question at
     # different parameters, and writing it here overwrote the figure the vehicle section shows.
@@ -740,7 +740,7 @@ def cmd_sim(args):
                       % (res["peak_speed_kmh"], res["simulated_top_speed_kmh"],
                          ", i.e. it slides back to a stop" if res["stalled"] else "",
                          plain["simulated_top_speed_kmh"], plain["winding_temp_c_max"]))
-    print(json.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
+    print(jsonout.dumps({k: v for k, v in res.items() if k != "trace"}, indent=1))
 
 
 def cmd_foldback(args):
@@ -756,7 +756,7 @@ def cmd_foldback(args):
                                    current_limit_a=args.current, target_speed_mps=args.target,
                                    t_end=args.t_end, grade_pct=args.grade, thermal=therm)
     if args.json:
-        print(json.dumps(rep, indent=1))
+        print(jsonout.dumps(rep, indent=1))
         return rep
     print(vehicle.foldback_compare_markdown(rep))
     return rep
@@ -776,7 +776,7 @@ def cmd_thermal(args):
     print("Resistance is measured; the thermal path is assumed. Copper gains 0.4% per degree, "
           "so the hot column is the self-consistent one.")
     if args.json:
-        print(json.dumps(table, indent=1))
+        print(jsonout.dumps(table, indent=1))
     return table
 
 

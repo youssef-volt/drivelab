@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from drivelab import vehicle
+from drivelab import jsonout, vehicle
 
 GRADES = (10.0, 15.0, 20.0, 25.0, 30.0, 40.0)
 SETTINGS = {"battery_v": 7.4, "gear_ratio": 8.0, "wheel_radius_m": 0.035, "mass_kg": 6.0,
@@ -48,7 +48,7 @@ def main():
     rep = sweep()
     os.makedirs("results", exist_ok=True)
     with open(os.path.join("results", "grade_sweep.json"), "w") as fh:
-        json.dump(rep, fh, indent=1)
+        jsonout.dump(rep, fh, indent=1)
     print("%-6s %-14s %-14s %-12s %-12s" % ("grade", "current @ top", "winding @ 120 s",
                                             "overheat", "fold: peak/final"))
     for r in rep["rows"]:

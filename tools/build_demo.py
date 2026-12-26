@@ -6,7 +6,7 @@ offline with no server. The motor constants are the fitted ones from results/fit
 import json, os, html, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from drivelab import audit as audit_mod
+from drivelab import audit as audit_mod, jsonout
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 fit = json.load(open(os.path.join(root, "results/fit_results.json")))
@@ -134,7 +134,7 @@ column is the audit's verdict, and {n_usable} of the {len(motors)} fitted motors
 <p class="note">Data: FPV-DB open dataset, CC BY 4.0, https://fpv-db.com. The bench data is propellers, not wheels: the fitted resistance and back-EMF constant transfer to a wheel because the voltage equation does not contain the load, but the accuracy beside each motor was measured at propeller operating points, so the default motor is the best-fitting one and not a validated car motor. Code licence not chosen yet.</p>
 </div>
 <script>
-const MOTORS = {json.dumps(motors)};
+const MOTORS = {jsonout.dumps(motors)};
 const sel = document.getElementById('motor');
 MOTORS.forEach((m, k) => {{ const o = document.createElement('option'); o.value = k; o.textContent = m.m + ' (KV ' + m.kv + ')'; sel.appendChild(o); }});
 const el = id => document.getElementById(id);
