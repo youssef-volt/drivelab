@@ -16,6 +16,7 @@
   <img alt="bench data" src="https://img.shields.io/badge/bench%20data-FPV--DB%20%C2%B7%20CC%20BY%204.0-1f6f43?style=flat-square">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
+  <img alt="ci" src="https://github.com/youssef-volt/drivelab/actions/workflows/ci.yml/badge.svg">
 </p>
 
 **Fit a motor model to real bench data, then size a car around the motor, with the fit's own error printed next to every number.**
@@ -1517,6 +1518,9 @@ python3 -m drivelab spread-shape --fit results/fit_results.json --json > results
 # 3c. the same car on a climb, with the winding temperature integrated
 python3 -m drivelab sim --fit results/fit_results.json --battery 7.4 --gear 8 \
         --wheel 0.035 --mass 6 --current 30 --grade 30 --t-end 60 --thermal
+#    the committed thermal artifact is the 120 s run, not the 60 s one above: this is the command
+#    that writes results/thermal_sim.json and results/thermal_sim.png
+python3 -m drivelab sim --thermal --current 30 --grade 30 --mass 6 --t-end 120
 #    add --foldback to see the drive hold the continuous rating instead of outrunning the winding
 # 3e. the same run under five protections, so the overshoot each one allows is a number
 python3 -m drivelab foldback --fit results/fit_results.json

@@ -9,6 +9,11 @@
   "target_speed_mps": 20.0,
   "current_at_top_speed_a": 15.262875110582296,
   "traction_limited_at_start": false,
+  "traction_limited_time_s": 0.0,
+  "traction_release_speed_mps": null,
+  "traction_release_speed_kmh": null,
+  "effective_mass_kg": 6.0,
+  "inertia_mass_kg": 0.0,
   "trace": [
    {
     "t": 0.1,
@@ -8413,6 +8418,8 @@
   ],
   "assumptions": {
    "battery_v": 7.4,
+   "pack_resistance_ohm": 0.0,
+   "v0_v": 0.0,
    "gear_ratio": 8.0,
    "wheel_radius_m": 0.035,
    "mass_kg": 6.0,
@@ -8422,12 +8429,17 @@
    "area_m2": 0.05,
    "drivetrain_eff": 0.9,
    "traction_mu": 0.9,
-   "grade_pct": 30.0
+   "grade_pct": 30.0,
+   "rotor_inertia_kgm2": 0.0,
+   "wheel_inertia_kgm2": 0.0,
+   "driven_wheels": 2
   },
   "note": "simulation only; not validated against a real vehicle",
   "thermal": {
    "rth_k_per_w": 2.0,
    "cth_j_per_k": 8.0,
+   "rth_wc_k_per_w": 0.0,
+   "cth_case_j_per_k": 0.0,
    "t_amb_c": 25.0,
    "t_max_c": 120.0
   },
@@ -8436,6 +8448,7 @@
   "overheat_at_s": 48.60699999997742,
   "resistance_hot_ohm": 0.22665102393938238,
   "continuous_current_a": 14.687759640853594,
+  "thermal_nodes": "winding",
   "thermal_note": "winding temperature is a model output from an assumed thermal path, not a measurement",
   "foldback": false,
   "current_after_foldback_a": null,

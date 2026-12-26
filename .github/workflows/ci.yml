@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  MOTORS_URL: https://raw.githubusercontent.com/fpvdb/fpv-db-data/42030b2872de604e2a91245ce63754f3715ac364/motors.json
+  MOTORS_SHA256: 94cbc12ccd62ba48752ac1bcc58d6fb2e7ef8b0189c2dee642c1ac375a8e5049
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      # the bench data is not vendored. It is pinned by commit SHA, not by branch, because every
+      # number in the README is a measurement of that export and of no other; the hash is the one
+      # the report records, and `fit` refuses a file whose hash is not the recorded one.
+      - name: fetch the pinned dataset and check its hash
+        run: |
+          curl -sSL -o motors.json "$MOTORS_URL"
+          echo "$MOTORS_SHA256  motors.json" | sha256sum -c -
+      - name: the checks
+        run: python3 tests/test_drivelab.py
+      # node is on the runner image already
+      - name: the page's model agrees with the package
+        run: |
+          node --version
+          python3 tools/parity_check.py
+
+  artefacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      - name: fetch the pinned dataset and check its hash
+        run: |
+          curl -sSL -o motors.json "$MOTORS_URL"
+          echo "$MOTORS_SHA256  motors.json" | sha256sum -c -
+      # every command that writes into results/, in the order the reproduce block gives them. The fit
+      # is a re-fit of the same pinned export, never a new one: --accept-new-data is not passed here
+      # and must not be.
+      - name: regenerate every committed result, figure and page
+        run: |
+          python3 -m drivelab fit --data motors.json --out results
+          python3 -m drivelab spread-shape --fit results/fit_results.json --json > results/spread_shape.json
+          python3 -m drivelab sim --thermal --current 30 --grade 30 --mass 6 --t-end 120
+          python3 tools/grade_sweep.py
+          python3 tools/make_figures.py
+          python3 tools/build_demo.py
+      - name: the committed artefacts are what this code produces
+        run: |
+          git status --short
+          test -z "$(git status --short -- . ':(exclude)results/demo_screenshot.png')"
+      # the capture uses the runner's own Chrome, and a PNG's bytes move with the browser version
+      - name: the demo page still captures
+        run: |
+          python3 tools/make_screenshot.py
+          python3 -c "d=open('results/demo_screenshot.png','rb').read(); assert d[:8]==b'\x89PNG\r\n\x1a\n' and len(d)>20000, len(d); print('screenshot', len(d), 'bytes')"
+      - name: keep the regenerated artefacts, so they can be committed against this code
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-artefacts
+          path: |
+            results/
+            demo/index.html
