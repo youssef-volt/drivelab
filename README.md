@@ -2266,7 +2266,7 @@ where the current is largest and the loss is already largest.
 
 Bench data: the FPV-DB open dataset, CC BY 4.0, attribution to [fpv-db.com](https://fpv-db.com) required. Source, DOI, the exact snapshot and the fields used are listed in [data/ATTRIBUTION.md](data/ATTRIBUTION.md). The dataset is not vendored here; the tables, figures and GIF in this repository are derived from it and credit it.
 
-Code licence: not chosen yet. Until one is added, the code is not licensed for reuse.
+Code licence: MIT, see [LICENSE](LICENSE).
 
 ## Layout
 
